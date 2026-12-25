@@ -1,0 +1,593 @@
+import { Adapter, Protocol, telemetry, filters, text, hex, u16 } from './can.mjs'
+import {
+  slots,
+  fields,
+  keys,
+  profiles,
+  values,
+  estimate,
+  readBike,
+  plan,
+  apply,
+  ride,
+  backup,
+  restore,
+} from './settings.mjs'
+import { demo } from './demo.mjs'
+
+const $ = (id) => document.getElementById(id)
+const node = (tag, txt, cls) => {
+  const el = document.createElement(tag)
+  if (txt !== undefined) el.textContent = txt
+  if (cls) el.className = cls
+  return el
+}
+let io,
+  bus,
+  busy = false,
+  online = false,
+  all = false,
+  locked = false
+let blocks = demo(),
+  base = values(blocks),
+  edits = {},
+  live = {},
+  times = {},
+  samples = [],
+  seen = 0
+let page = 'tune'
+const primary = {
+  speed: ['Speed', 'km/h'],
+  power: ['Input power', 'W'],
+  current: ['Current', 'A'],
+  voltage: ['Controller voltage', 'V'],
+}
+const drive = {
+  pas: ['Assist level'],
+  cadence: ['Cadence', 'rpm'],
+  torque: ['Torque sensor', 'mV'],
+  controller: ['Controller', '°C'],
+  motor: ['Motor', '°C'],
+  light: ['Light'],
+  range: ['Estimated range', 'km'],
+  trip: ['Trip', 'km'],
+  odo: ['Odometer', 'km'],
+  sleep: ['Auto shutoff', 'min'],
+}
+const battery = {
+  soc: ['Charge', '%'],
+  health: ['Health', '%'],
+  packV: ['Pack voltage', 'V'],
+  packA: ['Pack current', 'A'],
+  packTemp: ['Pack temperature', '°C'],
+  capacity: ['Full capacity', 'Ah'],
+  left: ['Remaining', 'Ah'],
+}
+function notice(msg, bad = false) {
+  $('notice').textContent = msg
+  $('notice').classList.toggle('bad', bad)
+  if (bad) $('notice').scrollIntoView({ block: 'center' })
+}
+function download(name, data, type = 'application/json') {
+  const url = URL.createObjectURL(new Blob([data], { type }))
+  const link = node('a')
+  link.download = name
+  link.href = url
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+function saveBackup(data) {
+  download('iMove-' + data.time.replaceAll(':', '-') + '.imove.json', JSON.stringify(data, null, 2))
+}
+function whenFresh(k) {
+  return (
+    performance.now() - (times[k] ?? -Infinity) < (k === 'speed' ? 1300 : k === 'levels' ? 1600 : 9000)
+  )
+}
+function guard() {
+  if (
+    !io?.active ||
+    !online ||
+    locked ||
+    !whenFresh('speed') ||
+    !whenFresh('levels') ||
+    live.levels !== 3
+  )
+    throw Error('A live three-level iMove display and controller are required. Read the bike again.')
+  if (live.speed !== 0 || live.current !== 0 || !whenFresh('cadence') || live.cadence !== 0)
+    throw Error('Wait for zero speed, current and cadence before writing.')
+}
+function received(id, b) {
+  const data = telemetry(id, b),
+    now = performance.now()
+  for (const key of Object.keys(data)) times[key] = now
+  Object.assign(live, data)
+  seen++
+  if ('speed' in data) {
+    samples.push({
+      time: new Date().toISOString(),
+      at: now,
+      ...data,
+      ...Object.fromEntries(
+        ['pas', 'cadence', 'torque', 'soc', 'packV', 'packA'].map((k) => [
+          k,
+          whenFresh(k) ? live[k] : null,
+        ]),
+      ),
+    })
+    if (samples.length > 60000) samples.splice(0, 1000)
+  }
+}
+function changed() {
+  return Object.keys(edits).length > 0
+}
+function canDiscard() {
+  return !changed() || confirm('Discard the pending changes?')
+}
+function state() {
+  $('connect').textContent = io ? 'Disconnect' : 'Connect bike'
+  $('connect').disabled = busy
+  $('refresh').disabled = busy || !io?.active
+  $('export').disabled = !online || busy || locked
+  $('import').disabled = !online || busy || locked
+  $('previous').disabled = busy || locked || !online
+  try {
+    $('previous').hidden = !localStorage.getItem('imove.lastBackup')
+  } catch {
+    $('previous').hidden = true
+  }
+  $('undo').disabled = !changed() || busy
+  $('nine').disabled = busy
+  $('state').textContent = busy
+    ? 'Working…'
+    : !io
+      ? 'Offline preview'
+      : !online
+        ? 'Read required'
+        : !whenFresh('speed')
+          ? 'No signal'
+          : 'Connected'
+  $('state').classList.toggle('on', online && whenFresh('speed'))
+  document.querySelectorAll('#tune input,#tune select').forEach((el) => {
+    el.disabled = busy || locked
+  })
+  $('review').disabled = busy || !changed() || locked
+}
+function update() {
+  const v = { ...base, ...edits }
+  const rpmSpeed = estimate(blocks, v)
+  const valid = Number.isFinite(rpmSpeed) && Number.isFinite(v.speed) && rpmSpeed > 0 && v.speed > 0
+  $('estimate').textContent = valid ? rpmSpeed.toFixed(2) : '—'
+  $('gear').textContent = (Number.isFinite(v.reduction) ? v.reduction : 0).toFixed(2) + '∶1 reduction'
+  const scale = valid ? Math.max(40, Math.ceil(Math.max(v.speed, rpmSpeed) / 5) * 5) : 40
+  $('fill').style.width = (valid ? (100 * rpmSpeed) / scale : 0) + '%'
+  $('mark').style.left = (valid ? (100 * v.speed) / scale : 0) + '%'
+  $('top').textContent = valid ? 'White marker · ' + v.speed + ' km/h setting' : 'Check values'
+  $('calc').textContent = valid
+    ? v.rpm.toLocaleString('en-US') + ' rotor rpm · ' + v.circ + ' mm per wheel revolution'
+    : ''
+  for (let i = 1; i <= 9; i++) {
+    const amp = $('amp' + i),
+      n = (v.amps * v['current' + i]) / 100
+    if (amp) amp.textContent = Number.isFinite(n) ? Number(n.toFixed(2)) + ' A' : '—'
+  }
+  const n = Object.keys(edits).length
+  $('count').textContent = n ? n + ' pending change' + (n > 1 ? 's' : '') : 'No changes'
+  state()
+}
+function control(id) {
+  const f = fields[id],
+    label = node('label'),
+    box = node('span', undefined, 'control')
+  const el = node(f.options ? 'select' : 'input')
+  if (f.options) {
+    for (const [k, name] of Object.entries(f.options)) el.add(new Option(name, k))
+    if (!Object.hasOwn(f.options, base[id])) el.add(new Option('Code ' + base[id], base[id]))
+  } else {
+    el.type = 'number'
+    el.min = f.min
+    el.max = f.max
+    el.step = 1 / f.scale
+    el.title = f.min + '–' + f.max + ' ' + f.unit
+  }
+  el.id = 'field-' + id
+  el.value = Object.hasOwn(edits, id) ? edits[id] : base[id]
+  el.setAttribute('aria-label', description(id))
+  box.classList.toggle('changed', Object.hasOwn(edits, id))
+  el.oninput = () => {
+    const x = el.value === '' ? NaN : Number(el.value)
+    if (x === base[id]) delete edits[id]
+    else edits[id] = x
+    box.classList.toggle('changed', Object.hasOwn(edits, id))
+    update()
+  }
+  box.append(el, node('span', f.unit))
+  label.append(node('span', f.label), box)
+  return label
+}
+function description(id) {
+  const pas = id.match(/^(?:ratio|current|limit)([1-9])$/)
+  const prof = id.match(/^p(\d)_/)
+  const prefix = pas ? 'Slot ' + pas[1] + ' · ' : prof ? 'Profile ' + (+prof[1] + 1) + ' · ' : ''
+  return prefix + fields[id].label
+}
+function renderLevels() {
+  const labels = node('div', undefined, 'line labels')
+  for (const s of ['Level', 'Max current', 'Support', 'Speed limit', 'Amps'])
+    labels.append(node('span', s))
+  $('levels').replaceChildren(labels)
+  for (const i of all ? [1, 2, 3, 4, 5, 6, 7, 8, 9] : slots) {
+    const n = slots.indexOf(i) + 1
+    const row = node('div', undefined, 'line')
+    const badge = node('div', undefined, 'badge'),
+      name = node('b', n ? 'PAS ' + n : 'Unused')
+    name.append(node('small', 'Slot ' + i))
+    badge.append(node('span', n || '–', 'num n' + n), name)
+    const amps = node('div', undefined, 'amp')
+    amps.id = 'amp' + i
+    row.append(badge, ...['current', 'ratio', 'limit'].map((id) => control(id + i)), amps)
+    $('levels').append(row)
+  }
+  $('nine').textContent = all ? 'Show 3 levels' : 'Show all 9 slots'
+}
+function group(id, list) {
+  $(id).replaceChildren(...list.filter((k) => base[k] !== undefined).map(control))
+}
+function render() {
+  $('model').textContent = 'BAFANG H700  /  ' + text(blocks['2:6002'])
+  renderLevels()
+  group('speedFields', ['speed', 'circ', 'wheel', 'amps'])
+  group('motorFields', ['rpm', 'angle', 'ceiling', 'walk', 'start', 'rise', 'fall'])
+  group('calFields', ['reduction', 'magnets', 'pulses'])
+  group('auxFields', ['capacity', 'fullRange', 'lowAmps', 'low1', 'low2', 'light', 'service'])
+  $('torqueFields').replaceChildren()
+  $('profiles').hidden = !blocks[keys.torque]
+  if (blocks[keys.torque])
+    for (let i = 0; i < 6; i++) {
+      const d = node('details'),
+        g = node('div', undefined, 'grid')
+      g.append(...profiles.map((_, j) => control('p' + i + '_' + j)))
+      d.append(node('summary', 'Profile ' + (i + 1)), g)
+      $('torqueFields').append(d)
+    }
+  details()
+  update()
+}
+function stats(id, list) {
+  const panel = $(id)
+  panel.replaceChildren()
+  for (const [name, value, unit] of list) {
+    const box = node('div', name),
+      b = node('b', value ?? '—')
+    if (unit && value != null) b.append(node('small', ' ' + unit))
+    box.append(b)
+    panel.append(box)
+  }
+}
+function row(table, items, head = false) {
+  const tr = node('tr')
+  tr.append(...items.map((s) => node(head ? 'th' : 'td', s)))
+  table.append(tr)
+}
+function details() {
+  const p = blocks[keys.power]
+  stats('identity', [
+    ['Controller', text(blocks['2:6002'])],
+    ['Hardware', text(blocks['2:6000'])],
+    ['Firmware', text(blocks['2:6001'])],
+    ['Display', text(blocks['3:6002'])],
+    ['System voltage', p[0], 'V'],
+    ['Reduction ratio', (u16(p, 22) / 100).toFixed(2) + '∶1'],
+    ['Rotor speed', base.rpm, 'rpm'],
+    ['Speed sensor magnets', p[20]],
+    ['Motor pole pairs', p[19]],
+    ['Battery cycles', blocks['4:6401'] ? u16(blocks['4:6401']) : null],
+    ['Rated battery capacity', blocks['4:6400'] ? u16(blocks['4:6400'], 2) / 1000 : null, 'Ah'],
+    ['Controller capacity field', u16(p, 7) / 1000 || null, 'Ah'],
+    ['Voltage cutoff under load', u16(p, 3) / 1000 || null, 'V'],
+    ['Idle voltage cutoff', u16(p, 5) / 1000 || null, 'V'],
+    [
+      'Lamp rating',
+      blocks['2:600f']?.length === 64
+        ? blocks['2:600f'][37] + ' V · ' + blocks['2:600f'][38] / 10 + ' A'
+        : null,
+    ],
+  ])
+  const t = node('table')
+  row(t, ['Slot', 'Display', 'Total km', 'Total hours', 'Trip km', 'Trip hours'], true)
+  for (let i = 1; i <= 9; i++) {
+    const dist = ride(blocks, i),
+      trip = ride(blocks, i, true)
+    row(t, [
+      i,
+      slots.includes(i) ? 'PAS ' + (slots.indexOf(i) + 1) : '—',
+      ...[dist, trip].flatMap((x) =>
+        x ? [x.km.toFixed(2), (x.seconds / 3600).toFixed(2)] : ['—', '—'],
+      ),
+    ])
+  }
+  $('history').replaceChildren(t)
+  $('raw').replaceChildren()
+  for (const [k, b] of Object.entries(blocks))
+    $('raw').append(node('b', k + ' · ' + b.length + ' bytes'), node('code', hex(b)))
+}
+function chart() {
+  const c = $('chart'),
+    w = c.clientWidth,
+    h = c.clientHeight,
+    d = window.devicePixelRatio || 1
+  c.width = w * d
+  c.height = h * d
+  const ctx = c.getContext('2d')
+  ctx.scale(d, d)
+  const now = performance.now(),
+    recent = samples.slice(-1200).filter((s) => s.at > now - 60000)
+  const maxima = [
+    Math.max(40, ...recent.map((s) => Math.ceil(s.speed / 10) * 10)),
+    Math.max(500, ...recent.map((s) => Math.ceil(s.power / 100) * 100)),
+  ]
+  ctx.font = '12px system-ui'
+  for (let i = 0; i <= 4; i++) {
+    const y = 10 + ((h - 20) * i) / 4
+    ctx.strokeStyle = '#e2ebe7'
+    ctx.beginPath()
+    ctx.moveTo(32, y)
+    ctx.lineTo(w - 40, y)
+    ctx.stroke()
+    ctx.fillStyle = '#09684d'
+    ctx.fillText(String((maxima[0] * (4 - i)) / 4), 0, y + 4)
+    ctx.fillStyle = '#a96019'
+    ctx.fillText(String((maxima[1] * (4 - i)) / 4), w - 32, y + 4)
+  }
+  if (!recent.length) {
+    ctx.fillStyle = '#586863'
+    ctx.textAlign = 'center'
+    ctx.fillText('Waiting for controller data', w / 2, h / 2 - 9)
+  }
+  for (const [i, key] of ['speed', 'power'].entries()) {
+    ctx.strokeStyle = i ? '#bf701b' : '#09684d'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    let last = -Infinity
+    for (const s of recent) {
+      const x = w - 40 - ((now - s.at) / 60000) * (w - 72),
+        y = h - 10 - (s[key] / maxima[i]) * (h - 20)
+      if (s.at - last > 1300) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+      last = s.at
+    }
+    ctx.stroke()
+  }
+}
+function refreshLive() {
+  if (page !== 'live') return
+  for (const [id, map] of [
+    ['primaryStats', primary],
+    ['driveStats', drive],
+    ['batteryStats', battery],
+  ]) {
+    stats(
+      id,
+      Object.entries(map).map(([k, [name, unit]]) => {
+        let value = whenFresh(k) ? live[k] : null
+        if (typeof value === 'number') value = Number(value.toFixed(k === 'power' ? 1 : 3))
+        return [name, value, unit]
+      }),
+    )
+  }
+  $('samples').textContent = seen ? seen.toLocaleString() + ' frames · 60 s view' : 'Waiting for data'
+  $('csv').disabled = !samples.length
+  $('cells').replaceChildren()
+  for (let i = 0; i < 10; i++)
+    if (whenFresh('cell' + i))
+      $('cells').append(node('span', 'Cell ' + (i + 1) + ' · ' + live['cell' + i].toFixed(3) + ' V'))
+  chart()
+}
+function show(next) {
+  page = next
+  $('title').textContent = { tune: 'Ride settings', live: 'Live data', bike: 'Bike details' }[page]
+  document.querySelectorAll('nav button').forEach((b) => {
+    const active = b.dataset.page === page
+    b.classList.toggle('selected', active)
+    $(b.dataset.page).hidden = !active
+  })
+  refreshLive()
+}
+document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => show(b.dataset.page)))
+$('nine').onclick = () => {
+  all = !all
+  renderLevels()
+  update()
+}
+$('csv').onclick = () => {
+  const keys = [
+    'time',
+    'speed',
+    'power',
+    'current',
+    'voltage',
+    'cadence',
+    'torque',
+    'pas',
+    'soc',
+    'packV',
+    'packA',
+    'controller',
+    'motor',
+  ]
+  const rows = samples.map((s) => keys.map((k) => s[k] ?? '').join(','))
+  download(
+    'iMove-' + Date.now() + '.csv',
+    ['UTC,km/h,W,A,V,rpm,torque_mV,PAS,SOC_pct,pack_V,pack_A,controller_C,motor_C', ...rows].join('\n'),
+    'text/csv',
+  )
+}
+
+async function run(task) {
+  if (busy) return
+  busy = true
+  state()
+  try {
+    await task()
+  } catch (e) {
+    notice(e.message, true)
+  } finally {
+    busy = false
+    state()
+  }
+}
+async function disconnect(message = 'Disconnected. Showing example values only.') {
+  const prior = io
+  io = null
+  bus = null
+  online = false
+  locked = false
+  live = {}
+  times = {}
+  edits = {}
+  blocks = demo()
+  base = values(blocks)
+  render()
+  notice(message)
+  await prior?.close().catch(() => {})
+}
+async function read() {
+  locked = true
+  online = false
+  const next = await readBike(bus, (k) => notice('Reading ' + k + '…'))
+  if (!io?.active) throw Error('Connection lost')
+  if (live.levels !== undefined && live.levels !== 3)
+    throw Error('This editor requires the three-level display.')
+  blocks = next
+  base = values(blocks)
+  edits = {}
+  online = true
+  locked = false
+  render()
+  notice('Bike settings loaded. Edits stay here until you review and write them.')
+}
+$('connect').onclick = () =>
+  run(async () => {
+    if (!canDiscard()) return
+    if (io) return disconnect()
+    if (!navigator.usb)
+      throw Error('Open this app on localhost or HTTPS in Chrome or Edge to use WebUSB.')
+    const device = await navigator.usb.requestDevice({ filters })
+    const adapter = new Adapter(device)
+    io = adapter
+    samples = []
+    live = {}
+    times = {}
+    seen = 0
+    bus = new Protocol(adapter, received)
+    const connection = bus
+    try {
+      await adapter.open(
+        (id, b) => connection.receive(id, b),
+        (e) => {
+          if (io === adapter) {
+            adapter.active = false
+            locked = true
+            notice('Connection lost. Disconnect and reconnect. ' + e.message, true)
+            state()
+          }
+        },
+      )
+    } catch (e) {
+      await disconnect()
+      throw e
+    }
+    await read()
+  })
+$('refresh').onclick = () => {
+  if (canDiscard()) run(read)
+}
+$('export').onclick = () => saveBackup(backup(blocks))
+$('import').onclick = () => {
+  if (canDiscard()) $('file').click()
+}
+function stageBackup(data) {
+  const restored = restore(data, blocks)
+  edits = Object.fromEntries(Object.entries(restored).filter(([k, v]) => v !== base[k]))
+  show('tune')
+  render()
+  notice('Backup staged for review. Only editable fields can be restored.')
+}
+$('previous').onclick = () => {
+  if (canDiscard()) run(async () => stageBackup(JSON.parse(localStorage.getItem('imove.lastBackup'))))
+}
+$('file').onchange = async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  await run(async () => {
+    if (file.size > 50000) throw Error('Not an iMove settings backup')
+    stageBackup(JSON.parse(await file.text()))
+  })
+}
+$('undo').onclick = () => {
+  edits = {}
+  render()
+  if (!locked)
+    notice(online ? 'Changes discarded.' : 'Example values only. Connect the bike to load settings.')
+}
+function displayValue(id, v) {
+  const f = fields[id]
+  return f.options?.[v] ?? v + (f.unit ? ' ' + f.unit : '')
+}
+$('review').onclick = () => {
+  try {
+    const { changes } = plan(blocks, edits)
+    const t = node('table')
+    row(t, ['Setting', 'Current', 'Proposed'], true)
+    for (const { id, from, to } of changes)
+      row(t, [description(id), displayValue(id, from), displayValue(id, to)])
+    $('changes').replaceChildren(t)
+    $('warning').textContent = online
+      ? 'Keep the bike stationary and powered. A backup will download before writing. Each changed block is read back. If a write fails, earlier blocks may already have changed.'
+      : 'Offline preview. Connect your bike and read its settings before making real changes.'
+    if (changes.some((c) => fields[c.id].block === keys.support || fields[c.id].block === keys.torque))
+      $('warning').textContent += ' Support and torque writes have only been tested in simulation.'
+    $('apply').disabled = !online || locked
+    $('dialog').showModal()
+  } catch (e) {
+    notice(e.message, true)
+    $('notice').scrollIntoView({ block: 'center' })
+  }
+}
+$('cancel').onclick = () => $('dialog').close()
+$('apply').onclick = () => {
+  $('dialog').close()
+  run(async () => {
+    guard()
+    notice('Checking the connected bike and verifying changes…')
+    try {
+      const updated = await apply(bus, blocks, { ...edits }, guard, (data) => {
+        localStorage.setItem('imove.lastBackup', JSON.stringify(data))
+        saveBackup(data)
+      })
+      blocks = updated
+      base = values(blocks)
+      edits = {}
+      render()
+      notice('Saved. All changed blocks match the bike readback.')
+    } catch (e) {
+      locked = true
+      throw e
+    }
+  })
+}
+setInterval(() => {
+  if (!busy && io) {
+    const fresh = whenFresh('speed') && io.active
+    $('state').textContent = !fresh ? 'No signal' : online ? 'Connected' : 'Read required'
+    $('state').classList.toggle('on', fresh && online)
+    if (!fresh && online && !locked) {
+      locked = true
+      state()
+      notice('Controller signal lost. Switch on the display and read the bike again.', true)
+    }
+  }
+  refreshLive()
+}, 500)
+render()

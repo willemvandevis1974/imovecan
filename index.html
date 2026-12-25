@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="icon.svg" />
+    <title>iMove CAN · H700</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap head">
+        <div class="brand">
+          <svg viewBox="0 0 42 36" width="38" aria-hidden="true">
+            <path fill="#11765b" d="M1 28 15 4h8L9 28zm12 0L27 4h8L21 28zm12 0 10-17 4 7-6 10z" /></svg
+          >iMove <span>CAN</span>
+        </div>
+        <nav aria-label="Workspace">
+          <button data-page="tune" class="selected">Settings</button
+          ><button data-page="live">Live data</button><button data-page="bike">Bike details</button>
+        </nav>
+        <div class="tools">
+          <span id="state">Offline preview</span
+          ><button class="primary" id="connect">Connect bike</button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <div>
+          <p class="eyebrow" id="model">BAFANG H700</p>
+          <h1 id="title">Ride settings</h1>
+        </div>
+        <div class="actions">
+          <button id="refresh" disabled>Read bike</button
+          ><button id="export" disabled>Save backup</button
+          ><button id="previous" hidden>Load previous</button
+          ><button id="import" disabled>Restore…</button
+          ><input id="file" type="file" accept=".json" hidden />
+        </div>
+      </div>
+      <div role="status" id="notice">
+        Example values only. Connect the CANable and turn on the display to read your bike.
+      </div>
+      <section id="tune">
+        <div class="panel">
+          <div class="row heading">
+            <h2>Pedal assistance</h2>
+            <button id="nine">Show all 9 slots</button>
+          </div>
+          <div id="levels"></div>
+        </div>
+        <div class="split">
+          <div class="panel">
+            <div class="row"><h2>Speed &amp; wheel</h2></div>
+            <div class="grid" id="speedFields"></div>
+          </div>
+          <div class="panel dark">
+            <div class="row">
+              <h2>Rotor speed estimate</h2>
+              <span id="gear"></span>
+            </div>
+            <div class="big"><span id="estimate"></span> <small>km/h</small></div>
+            <div class="bar"><span id="fill"></span><i id="mark"></i></div>
+            <div class="row scale"><span>0</span><span id="top"></span></div>
+            <p id="calc"></p>
+            <p>
+              Calculated from motor RPM, reduction and wheel travel. Actual assistance can vary under
+              load.
+            </p>
+          </div>
+        </div>
+        <details class="panel">
+          <summary>Motor &amp; startup</summary>
+          <p>
+            Changing rotor speed or starting current can affect motor stress and handling. Check the
+            hardware rating and local limits before writing.
+          </p>
+          <div id="motorFields" class="grid"></div>
+        </details>
+        <details class="panel">
+          <summary>Battery, lighting &amp; display</summary>
+          <p>
+            Controller capacity and the battery’s reported capacity are separate values. The controller
+            may ignore these fields when a smart battery is connected.
+          </p>
+          <div id="auxFields" class="grid"></div>
+        </details>
+        <details class="panel">
+          <summary>Drivetrain calibration</summary>
+          <p>
+            Match these values to the physical parts. Incorrect calibration affects reported speed,
+            distance and motor control.
+          </p>
+          <div id="calFields" class="grid"></div>
+        </details>
+        <details class="panel" id="profiles">
+          <summary>Advanced torque profiles</summary>
+          <p>
+            The controller exposes six profiles. Their effect on this firmware is unverified. A zero
+            value may mean unused. Preserve unused profiles.
+          </p>
+          <div id="torqueFields"></div>
+        </details>
+      </section>
+      <section id="live" hidden>
+        <div class="panel">
+          <div class="row heading">
+            <h2>Motor telemetry</h2>
+            <button id="csv" disabled>Export CSV</button>
+          </div>
+          <div class="stats" id="primaryStats"></div>
+          <canvas id="chart" aria-label="Last 60 seconds of speed and electrical input power"></canvas>
+          <div class="legend">
+            <span>Speed · km/h</span><span>Electrical input · W</span
+            ><span id="samples">Waiting for data</span>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Drive &amp; display</h2>
+          <div class="stats" id="driveStats"></div>
+        </div>
+        <div class="panel">
+          <h2>Battery</h2>
+          <div class="stats" id="batteryStats"></div>
+          <div id="cells"></div>
+        </div>
+      </section>
+      <section id="bike" hidden>
+        <div class="panel">
+          <h2>Hardware</h2>
+          <div id="identity" class="stats"></div>
+        </div>
+        <div class="panel">
+          <h2>Assistance history</h2>
+          <p>Time and distance recorded by the controller, grouped by internal slot.</p>
+          <div id="history"></div>
+        </div>
+        <details class="panel">
+          <summary>Raw data · read only</summary>
+          <div id="raw"></div>
+        </details>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap row">
+        <div id="count">No changes</div>
+        <div class="actions">
+          <button id="undo" disabled>Discard</button
+          ><button class="primary" id="review" disabled>Review changes</button>
+        </div>
+      </div>
+    </footer>
+    <dialog id="dialog">
+      <h2>Review changes</h2>
+      <div id="changes"></div>
+      <p id="warning"></p>
+      <div class="actions">
+        <button id="cancel">Cancel</button><button id="apply" class="primary">Write to bike</button>
+      </div>
+    </dialog>
+  </body>
+</html>

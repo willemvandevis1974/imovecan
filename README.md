@@ -1,0 +1,42 @@
+# iMove CAN
+
+A local settings editor and live monitor for the iMove with the Bafang H700, CR A101.C 36 V / 15 A controller and three-level display. Derived from [Bafang CANable Pro](https://github.com/mdi-9/bafang_canable_pro/tree/4eaa737). This is an independent project.
+
+## Run the editor
+
+Use Node.js 20 or newer. From this folder, run `npm start` and open [the local editor](http://127.0.0.1:8791/) in Chrome or Edge with WebUSB. No package installation is needed for the browser editor. The server binds to the local computer and serves only the application files.
+
+1. With the system powered down, fit the matching five-pin CANable inline between the harness and the original display. See the [upstream wiring diagram](https://github.com/mdi-9/bafang_canable_pro/blob/4eaa737/UCAN_wiring.JPG). Use a compatible assembled adapter.
+2. Connect USB, power up the display and close any other reader using the adapter. The battery alone may broadcast while the drive is asleep.
+3. Choose **Connect bike** and select **canable gs_usb**. The app reads the bike automatically. The initial offline screen uses examples. Connecting replaces them with a fresh read.
+4. Save an original backup. Keep the bike stationary and the pedals still. Select **Review changes** to check the exact field differences. **Write to bike** is the only action that writes settings.
+5. Keep the system powered until verification finishes. If a change fails, read again before retrying. Multiple blocks are written separately, so earlier changes may already be present. Restore a saved file or select **Load previous** to stage the last pre-write backup. Review it before writing.
+
+The monitor requires a 48 MHz gs_usb adapter with USB ID 1d50:606f at 250 kbit/s. If the bike sleeps, turn on the display and select **Read bike**. If USB stalls, disconnect and reconnect the adapter.
+
+## What the editor covers
+
+- **Pedal assistance** maps PAS 1, 2 and 3 to slots 3, 5 and 9. Set maximum current as a percentage of the controller current, support ratio and relative speed limit. The calculated amp values are ceilings. All nine slots can be viewed or edited. The display still selects only three. Acceleration bytes are preserved, including on restore.
+- **Speed and wheel** includes the configured speed limit, wheel size, measured tyre circumference and overall current ceiling up to 15 A. The calculated speed in km/h is rotor RPM divided by the reduction ratio, multiplied by wheel travel in mm and 0.00006. This is a geometric estimate. It does not establish how the firmware enforces the limit.
+- **Motor and startup** includes rotor RPM, startup angle, walk assist, support ceiling, starting current and current rise and fall times. Advanced sections cover drivetrain calibration, lighting, service reminder, controller capacity, range, low-charge behavior and six torque profiles.
+- **Live data** graphs speed and estimated electrical input in watts, calculated from controller voltage and current. CSV export includes timestamps, speed, current, voltage, input power, cadence, raw torque sensor voltage, PAS, battery readings and temperatures. The session buffer holds up to 60,000 recent speed samples. Export before reconnecting or closing the page.
+- **Bike details** shows controller and display identification, battery and drivetrain data, per-slot ride history and raw read-only blocks. A controller capacity setting may differ from the actual battery capacity.
+
+## Verification and limits
+
+The controller, display and battery were read on an actual iMove. The monitor received live data and both 256-byte ride records. Reading and writing are different capabilities. **Writes have been tested in simulation only.** An accepted setting can have no effect on a particular firmware. The torque profiles, service reminder and advanced fields in particular need physical validation.
+
+The editor checks identity, fresh stationary telemetry and unchanged blocks before writing. It patches individual fields in the original bytes, backs up locally, reads each changed block back and stops at the first mismatch. A backup contains raw data including ride history. Restore only stages recognized editable fields for matching firmware. Logs and backups stay local. Keep private captures out of public commits.
+
+For 0x6010 the tested controller returned a zero final byte despite a nonzero byte sum. The editor preserves that zero convention and recomputes normal checksums on checksummed blocks. This differs from upstream and still needs a real write test. Controller protection thresholds, motor electrical constants, identity, odometer and unknown data stay read-only. There is no firmware flashing or motor calibration command. Input ranges are software validation limits, not hardware ratings. Only use settings compatible with the equipment and applicable local rules.
+
+## Developer tools
+
+- `npm test` runs offline tests with Node.js. No hardware is needed.
+- `npm ci --ignore-scripts` installs the optional USB dependency for the Node readers on platforms with prebuilt binaries.
+- `npm run read -- original.imove.json` reads configuration and saves a new backup without overwriting an existing file.
+- `npm run imove -- 30` passively logs 30 seconds in hardware listen-only mode to `logs/`. The optional `--probe` argument before the duration switches to normal bus acknowledgement and requests one controller telemetry message.
+
+## License and credits
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). The Node monitor uses the upstream Bafang parser and constants. The iMove-specific UI, CAN reader, transaction handling, settings patches and tests adapt the CANable Pro protocol, framing, field maps and ride-record decoding from upstream revision 4eaa737.

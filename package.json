@@ -1,0 +1,13 @@
+{
+  "name": "imovecan",
+  "private": true,
+  "version": "1.0.0",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test imove.test.js test.mjs",
+    "imove": "node imove.js",
+    "read": "node read.mjs"
+  },
+  "dependencies": {"usb": "2.16.0"}
+}
