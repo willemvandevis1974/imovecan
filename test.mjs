@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { demo } from './demo.mjs'
 import {
   keys,
+  reviewChecksum,
+  repairChecksum,
   estimate,
   values,
   fields,
@@ -353,4 +355,117 @@ test('a later rejection identifies verified, uncertain and unsent settings', asy
       return true
     },
   )
+})
+function inconsistentPower() {
+  const b = demo()
+  const file = backup(b)
+  const requested = plan(b, { limit3: 80, limit5: 90, rpm: 3500 }).changed[keys.power]
+  requested.set(b[keys.power].slice(24, 26), 24)
+  b[keys.power] = requested
+  return { b, file }
+}
+test('repair saves a diagnostic copy, changes only the checksum and verifies twice', async () => {
+  const { b, file } = inconsistentPower()
+  const before = b[keys.power].slice()
+  const next = structuredClone(b)
+  const log = []
+  const bus = {
+    read: async (k) => {
+      log.push(k)
+      return next[k]
+    },
+    write: async (k, bytes, guard) => {
+      guard()
+      assert.equal(k, keys.power)
+      log.push('write')
+      next[k] = bytes
+    },
+  }
+  await repairChecksum(
+    bus,
+    b,
+    file,
+    () => {},
+    (data) => {
+      assert.equal(data.blocks[keys.power], hex(before))
+      log.push('backup')
+    },
+  )
+  assert.deepEqual(log, [
+    '2:6002',
+    '2:6001',
+    keys.power,
+    keys.power,
+    'backup',
+    'write',
+    keys.power,
+    keys.power,
+  ])
+  assert.deepEqual(b[keys.power], before)
+  assert.deepEqual(next[keys.power].slice(0, 63), before.slice(0, 63))
+  assert.equal(next[keys.power][63], checksum(before))
+  assert.throws(() => reviewChecksum(next, file), /already/)
+  assert.equal(values(next).rpm, 2956)
+})
+test('repair blocks unrelated data changes, unknown bytes, raised limits, bad backups and stale reads', async () => {
+  const { b, file } = inconsistentPower()
+  for (const index of [1, 24, 49, 57, 62]) {
+    const bad = structuredClone(b)
+    bad[keys.power][index]++
+    assert.throws(() => reviewChecksum(bad, file))
+  }
+  assert.throws(() => reviewChecksum(b, backup(b)), /checksum/)
+  assert.throws(() => reviewChecksum(b, null), /backup/)
+  let writes = 0,
+    reads = 0
+  const bus = {
+    read: async (k) => (k === keys.power && ++reads === 2 ? demo()[k] : b[k]),
+    write: async () => writes++,
+  }
+  await assert.rejects(
+    repairChecksum(
+      bus,
+      b,
+      file,
+      () => {},
+      () => {},
+    ),
+    /data changed/,
+  )
+  await assert.rejects(
+    repairChecksum(
+      bus,
+      b,
+      file,
+      () => {
+        throw Error('moving')
+      },
+      () => {},
+    ),
+    /moving/,
+  )
+  await assert.rejects(
+    repairChecksum(
+      bus,
+      b,
+      file,
+      () => {},
+      () => {
+        throw Error('storage')
+      },
+    ),
+    /storage/,
+  )
+  assert.equal(writes, 0)
+  await assert.rejects(
+    repairChecksum(
+      bus,
+      b,
+      file,
+      () => {},
+      () => {},
+    ),
+    /mismatch/,
+  )
+  assert.equal(writes, 1)
 })

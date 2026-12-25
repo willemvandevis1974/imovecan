@@ -43,6 +43,15 @@
       <div role="status" id="notice">
         Example values only. Connect the CANable and turn on the display to read your bike.
       </div>
+      <div id="recovery" class="panel" hidden>
+        <h2>Controller checksum</h2>
+        <p id="recoveryInfo"></p>
+        <div class="actions">
+          <button id="reviewRepair">Review checksum repair</button>
+          <button id="chooseReference">Choose pre-write backup…</button>
+          <input id="reference" type="file" accept=".json" hidden />
+        </div>
+      </div>
       <section id="tune">
         <div class="panel">
           <div class="row heading">
@@ -152,6 +161,17 @@
         </div>
       </div>
     </footer>
+    <dialog id="repairDialog">
+      <h2>Review checksum repair</h2>
+      <p id="repairSummary"></p>
+      <p>The adapter must send all 64 bytes of block 6011. Only the checksum byte will differ.
+        Keep the bike stationary and powered. An interruption could leave a partial write.
+        The editor saves a diagnostic snapshot and checks the result twice.</p>
+      <div class="actions">
+        <button id="cancelRepair" autofocus>Cancel</button>
+        <button id="repair" class="primary">Write corrected block</button>
+      </div>
+    </dialog>
     <dialog id="dialog">
       <h2>Review changes</h2>
       <div id="changes"></div>

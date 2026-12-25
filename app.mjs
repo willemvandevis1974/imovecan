@@ -10,6 +10,9 @@ import {
   estimate,
   readBike,
   checksumWarning,
+  checksumCode,
+  reviewChecksum,
+  repairChecksum,
   plan,
   apply,
   ride,
@@ -25,7 +28,7 @@ const node = (tag, txt, cls) => {
   if (cls) el.className = cls
   return el
 }
-let lastMismatch
+let reference, lastMismatch
 let io,
   bus,
   busy = false,
@@ -89,14 +92,11 @@ function whenFresh(k) {
   )
 }
 function guard() {
-  if (
-    !io?.active ||
-    !online ||
-    locked ||
-    !whenFresh('speed') ||
-    !whenFresh('levels') ||
-    live.levels !== 3
-  )
+  if (locked) throw Error('Read the bike again before writing.')
+  checkStationary()
+}
+function checkStationary() {
+  if (!io?.active || !online || !whenFresh('speed') || !whenFresh('levels') || live.levels !== 3)
     throw Error('A live three-level iMove display and controller are required. Read the bike again.')
   if (live.speed !== 0 || live.current !== 0 || !whenFresh('cadence') || live.cadence !== 0)
     throw Error('Wait for zero speed, current and cadence before writing.')
@@ -130,6 +130,9 @@ function canDiscard() {
 }
 function state() {
   $('connect').textContent = io?.active && online ? 'Disconnect' : 'Connect bike'
+  $('recovery').hidden = !(online && locked && checksumWarning(blocks))
+  $('reviewRepair').disabled = busy || !reference
+  $('chooseReference').disabled = busy
   $('connect').disabled = busy
   $('refresh').disabled = busy || !io?.active
   $('export').disabled = !online || busy || locked
@@ -438,6 +441,8 @@ async function run(task) {
 }
 async function releaseConnection() {
   lastMismatch = undefined
+  reference = undefined
+  $('repairDialog').close()
   const prior = io
   io = null
   bus = null
@@ -465,6 +470,7 @@ async function connectionFailed(adapter, error) {
     notice(error.message + ' Connect again to read the bike. Displayed values are unverified.', true)
 }
 async function read() {
+  reference = undefined
   locked = true
   online = false
   const next = await readBike(bus, (k) => notice('Reading ' + k + '…'), { inspect: true })
@@ -477,6 +483,13 @@ async function read() {
   online = true
   const warning = checksumWarning(blocks)
   locked = Boolean(warning)
+  if (warning) {
+    let previous
+    try {
+      previous = JSON.parse(localStorage.getItem('imove.lastBackup'))
+    } catch {}
+    checkReference(previous)
+  }
   render()
   if (
     lastMismatch &&
@@ -488,7 +501,9 @@ async function read() {
       [
         lastMismatch?.summary,
         warning,
-        warning ? 'Read-only. Two reads agreed, but the checksum is invalid. Writes are disabled.' : '',
+        warning
+          ? 'Read-only. Two reads agreed. Normal edits are blocked until the checksum is valid.'
+          : '',
         'The fields now show the values read from the bike.',
       ]
         .filter(Boolean)
@@ -496,6 +511,84 @@ async function read() {
       true,
     )
   notice('Bike settings loaded. Edits stay here until you review and write them.')
+}
+function checkReference(file) {
+  reference = undefined
+  try {
+    reviewChecksum(blocks, file)
+    reference = file
+    $('recoveryInfo').textContent =
+      'All 63 data bytes match the backup after accounting for the current PAS speed limits. Review the repair to keep these settings.'
+  } catch (e) {
+    $('recoveryInfo').textContent =
+      (file ? e.message + ' ' : '') + 'Choose the valid backup saved before the failed write.'
+  }
+}
+$('chooseReference').onclick = () => $('reference').click()
+$('reference').onchange = (event) => {
+  const file = event.target.files[0]
+  event.target.value = ''
+  if (!file) return
+  run(async () => {
+    reference = undefined
+    if (file.size > 50000) throw Error('Not an iMove settings backup')
+    checkReference(JSON.parse(await file.text()))
+  })
+}
+$('reviewRepair').onclick = () => {
+  const corrected = reviewChecksum(blocks, reference)
+  const limits = slots.map((i) => displayValue('limit' + i, base['limit' + i])).join(' / ')
+  $('repairSummary').textContent =
+    'Change the checksum from ' +
+    checksumCode(blocks[keys.power][63]) +
+    ' to ' +
+    checksumCode(corrected[63]) +
+    '. Keep maximum rotor speed at ' +
+    displayValue('rpm', base.rpm) +
+    ' and PAS speed limits at ' +
+    limits +
+    '. All other data stays the same.'
+  $('repairDialog').showModal()
+}
+$('cancelRepair').onclick = () => $('repairDialog').close()
+$('repair').onclick = () => {
+  $('repairDialog').close()
+  run(async () => {
+    const file = reference
+    const adapter = io
+    const snapshot = blocks
+    function repairGuard() {
+      if (!file || file !== reference || !locked || blocks !== snapshot || adapter !== io || changed())
+        throw Error('Read the bike again before reviewing a repair.')
+      checkStationary()
+    }
+    repairGuard()
+    notice('Checking the bike against the backup and verifying the checksum repair…')
+    try {
+      await repairChecksum(bus, snapshot, file, repairGuard, (data) => {
+        // Preserve the last valid restore point. An inconsistent snapshot is diagnostic only.
+        const json = JSON.stringify({ ...data, format: 'imove-diagnostic-1' })
+        localStorage.setItem('imove.beforeRepair', json)
+        download('iMove-before-repair-' + Date.now() + '.json', json)
+      })
+    } catch (e) {
+      reference = undefined
+      $('recoveryInfo').textContent = 'Select Read bike to check the controller before another review.'
+      throw Error('Repair unverified. ' + e.message + ' Read the bike again.')
+    }
+    lastMismatch = undefined
+    try {
+      await read()
+    } catch (e) {
+      return connectionFailed(adapter, e)
+    }
+    if (!locked && hex(blocks[keys.power].slice(0, 63)) === hex(snapshot[keys.power].slice(0, 63)))
+      notice('Checksum repaired and verified. All 63 settings bytes are unchanged.')
+    else if (!locked) {
+      locked = true
+      notice('Controller settings changed after verification. Read the bike again.', true)
+    }
+  })
 }
 $('connect').title = 'Use the first paired CANable. Shift-click to choose another adapter.'
 $('connect').onclick = (event) =>

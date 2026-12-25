@@ -9,7 +9,7 @@ Use Node.js 20 or newer. From this folder, run `npm start` and open [the local e
 1. With the system powered down, fit the matching five-pin CANable inline between the harness and the original display. See the [upstream wiring diagram](https://github.com/mdi-9/bafang_canable_pro/blob/4eaa737/UCAN_wiring.JPG). Use a compatible assembled adapter.
 2. Connect USB, power up the display and close any other reader using the adapter. The battery alone may broadcast while the drive is asleep.
 3. Choose **Connect bike**. On first use, select **canable gs_usb** in the browser. After that, the app uses the first connected CANable with USB permission. Shift-click **Connect bike** to choose another adapter. A failed connection releases the adapter so you can connect again. The initial offline screen uses examples. Connecting replaces them with a fresh read.
-4. Save an original backup. Keep the bike stationary and the pedals still. Select **Review changes** to check the exact field differences. **Write to bike** is the only action that writes settings.
+4. Save an original backup. Keep the bike stationary and the pedals still. Select **Review changes** to check the exact field differences. Use **Write to bike** to apply reviewed edits. Checksum recovery has a separate confirmation.
 5. Keep the system powered until verification finishes. If a change fails, read again before retrying. Multiple blocks are written separately, so earlier changes may already be present. Restore a saved file or select **Load previous** to stage the last pre-write backup. Review it before writing.
 
 The monitor requires a 48 MHz gs_usb adapter with USB ID 1d50:606f at 250 kbit/s. If the bike sleeps, turn on the display and select **Read bike**. If USB stalls, disconnect and reconnect the adapter.
@@ -28,7 +28,15 @@ The controller, display and battery were read on an actual iMove. The monitor re
 
 The editor checks identity, fresh stationary telemetry and unchanged blocks before writing. It patches individual fields in the original bytes, backs up locally, reads each changed block back and rechecks a mismatch once without repeating the write. A persistent mismatch stops the write sequence. The error lists requested and returned values, matching settings and any skipped changes. Select **Read bike** to replace the proposals with the current values. The comparison stays visible in the same session if the affected block is unchanged.
 
-If two reads of block 0x6011 agree but its checksum is invalid, the editor shows the returned values in read-only mode. It blocks writes and restores and does not attempt to repair the checksum.
+### Recovering a 0x6011 checksum mismatch
+
+If two reads of block 0x6011 agree but its checksum is invalid, the editor shows the returned values in read-only mode and blocks normal writes and restores. No automatic repair runs.
+
+1. Select **Read bike**. The editor checks the last valid pre-write backup in this browser. You can also use **Choose pre-write backup**. The firmware must match. Recovery requires all 63 data bytes to agree with the backup except for reductions to the three active PAS speed limits.
+2. Select **Review checksum repair** and check the returned rotor speed, PAS limits and proposed checksum. Cancel if any value is unexpected.
+3. **Write corrected block** sends all 64 bytes once. Only the checksum byte differs from the current read. Keep the bike stationary and powered throughout. A diagnostic copy is saved separately before the write. The app checks live telemetry, rechecks identity and the reviewed block, then verifies two readbacks and reloads the settings. A failure does not trigger a second write.
+
+This recovery was verified on one CR A101.C. It preserved the settings returned by the controller. It does not retry the original RPM request.
 
 A backup contains raw data including ride history. Restore only stages recognized editable fields for matching firmware. Logs and backups stay local. Keep private captures out of public commits.
 

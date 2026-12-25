@@ -52,15 +52,15 @@ async function readParameter(bus, key) {
     }
   }
 }
+export const checksumCode = (x) => '0x' + x.toString(16).padStart(2, '0').toUpperCase()
 export function checksumWarning(blocks) {
   const b = blocks[power]
   if (!b || b.length !== 64 || b[63] === checksum(b)) return ''
-  const code = (x) => '0x' + x.toString(16).padStart(2, '0').toUpperCase()
   return (
     'Controller block 6011 reports checksum ' +
-    code(b[63]) +
+    checksumCode(b[63]) +
     ' but its data adds up to ' +
-    code(checksum(b)) +
+    checksumCode(checksum(b)) +
     '.'
   )
 }
@@ -225,8 +225,8 @@ export function backup(blocks) {
     blocks: Object.fromEntries(Object.entries(blocks).map(([k, b]) => [k, hex(b)])),
   }
 }
-export function restore(file, current) {
-  if (file?.format !== 'imove-1') throw Error('Choose an iMove backup')
+function parseBackup(file, current) {
+  if (file?.format !== 'imove-1' || !file.blocks) throw Error('Choose an iMove backup')
   const b = {}
   for (const k of [...required, ...optional]) {
     const s = file.blocks[k]
@@ -236,9 +236,51 @@ export function restore(file, current) {
   validate(b)
   if (hex(current['2:6001']) !== hex(b['2:6001']))
     throw Error('Backup firmware differs from the connected bike')
-  const edits = values(b)
+  return b
+}
+export function restore(file, current) {
+  const edits = values(parseBackup(file, current))
   plan(current, edits)
   return edits
+}
+// Account for every data byte using a valid pre-write backup. The only
+// permitted differences are reduced limits on the three active PAS levels.
+export function reviewChecksum(blocks, file) {
+  validateSnapshot(blocks, true)
+  if (!checksumWarning(blocks)) throw Error('Block 6011 already has a valid checksum.')
+  const previous = parseBackup(file, blocks)
+  const current = blocks[power]
+  const limits = {}
+  for (const i of slots) {
+    const value = current[48 + i]
+    if (value > previous[power][48 + i]) throw Error('PAS speed limit exceeds the backup value.')
+    limits['limit' + i] = value
+  }
+  const expected = plan(previous, limits).changed[power] ?? previous[power]
+  if (hex(current.slice(0, 63)) !== hex(expected.slice(0, 63)))
+    throw Error('Other controller settings differ from this backup. Repair is blocked.')
+  const corrected = current.slice()
+  corrected[63] = checksum(current)
+  plan({ ...blocks, [power]: corrected }, {})
+  return corrected
+}
+
+export async function repairChecksum(bus, blocks, file, guard, saveSnapshot) {
+  const corrected = reviewChecksum(blocks, file)
+  guard()
+  // Require two fresh identical reads as well as a matching review snapshot.
+  for (const key of ['2:6002', '2:6001', power, power]) {
+    if (hex(await readParameter(bus, key)) !== hex(blocks[key]))
+      throw Error('Bike data changed before repair. Read the bike again.')
+  }
+  await saveSnapshot(backup(blocks))
+  guard()
+  await bus.write(power, corrected.slice(), guard)
+  for (let i = 0; i < 2; i++) {
+    await wait(250)
+    const actual = await readParameter(bus, power)
+    if (hex(actual) !== hex(corrected)) throw mismatch(power, corrected, actual, [])
+  }
 }
 export function description(id) {
   const slot = id.match(/^(?:ratio|current|limit)([1-9])$/)?.[1]
