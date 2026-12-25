@@ -171,6 +171,40 @@ export function values(blocks) {
 export function estimate(blocks, v) {
   return (v.rpm * 0.06 * (v.circ / 1000)) / v.reduction
 }
+// BESST Pro §5.2 defines assistance as motor output / rider input.
+// The current-to-output conversion is illustrative, not an H700 efficiency map.
+export function assistEstimate({ amps, current, support, ceiling, volts, efficiency, rider }) {
+  const valid = (value, min, max) => Number.isInteger(value) && value >= min && value <= max
+  if (
+    !valid(amps, 1, 15) ||
+    !valid(current, 0, 100) ||
+    !valid(ceiling, 1, 500) ||
+    !valid(support, 1, ceiling) ||
+    !valid(volts, 30, 42) ||
+    !valid(efficiency, 1, 100) ||
+    !Number.isFinite(rider) ||
+    rider < 0
+  )
+    return null
+  const limitA = (amps * current) / 100
+  const inputW = (amps * current * volts) / 100
+  const capW = (amps * current * volts * efficiency) / 10000
+  const gain = support / 100
+  const targetW = (rider * support) / 100
+  const motorW = Math.min(targetW, capW)
+  return {
+    limitA,
+    inputW,
+    capW,
+    gain,
+    targetW,
+    motorW,
+    effective: rider > 0 ? (motorW * 100) / rider : null,
+    knee: capW / gain,
+    limited: targetW >= capW,
+    supportAtLimit: rider > 0 ? Math.ceil((capW * 100) / rider - 1e-9) : null,
+  }
+}
 export function ride(blocks, slot, trip = false) {
   const b = blocks[trip ? '2:6018' : '2:6017']
   if (b?.length !== 256) return null

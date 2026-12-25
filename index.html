@@ -58,7 +58,55 @@
             <h2>Pedal assistance</h2>
             <button id="nine">Show all 9 slots</button>
           </div>
+          <div class="pas-guide">
+            <p><strong>Support</strong> sets how strongly the motor responds. At 200%, every 10 W you pedal asks the motor to add 20 W.</p>
+            <p><strong>Max current</strong> sets the power ceiling. At 10% of a 15 A controller, the level gets up to 1.5 A, however hard you pedal.</p>
+          </div>
           <div id="levels"></div>
+          <section id="assistPreview" aria-labelledby="previewTitle">
+            <div class="row heading">
+              <h2 id="previewTitle">Assistance preview</h2>
+              <div id="presets" role="group" aria-label="Preview a level or example">
+                <button data-pas="3">PAS 1</button>
+                <button data-pas="5">PAS 2</button>
+                <button data-pas="9">PAS 3</button>
+                <button data-pas="0">500% / 10% example</button>
+              </div>
+            </div>
+            <div class="preview-body">
+              <div class="curve">
+                <div class="curve-key">
+                  <span>Motor output (W)</span>
+                  <span id="beforeKey" hidden>Before edits</span>
+                </div>
+                <svg id="assistCurve" role="img" aria-label="Estimated motor output versus rider power"></svg>
+                <div class="row effort">
+                  <label for="rider">Your pedal power</label>
+                  <input id="rider" type="range" min="0" max="300" step="1" value="100" />
+                  <output for="rider" id="riderW"></output>
+                </div>
+              </div>
+              <div class="prediction" role="status" aria-atomic="true">
+                <div class="row"><strong id="scenario"></strong><span id="constraint"></span></div>
+                <div id="outputW"></div>
+                <p id="predictionText"></p>
+                <p id="predictionTip"></p>
+                <p id="comparison"></p>
+              </div>
+            </div>
+            <details id="assumptions">
+              <summary id="assumptionSummary"></summary>
+              <div class="model-controls">
+                <label>Battery voltage (V)<input id="volts" type="range" min="30" max="42" value="36" /></label>
+                <label>Assumed efficiency (%)<input id="efficiency" type="range" min="1" max="100" value="80" /></label>
+                <button id="resetModel">Reset assumptions</button>
+              </div>
+              <p id="math"></p>
+              <p>Assumes steady pedalling below the assist speed limit. Efficiency varies with speed and load.
+                Low charge, heat, torque sensing and controller limits can reduce output further.
+                The preview controls and example never change bike settings.</p>
+            </details>
+          </section>
         </div>
         <div class="split">
           <div class="panel">

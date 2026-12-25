@@ -6,6 +6,7 @@ import {
   reviewChecksum,
   repairChecksum,
   estimate,
+  assistEstimate,
   values,
   fields,
   ride,
@@ -468,4 +469,63 @@ test('repair blocks unrelated data changes, unknown bytes, raised limits, bad ba
     /mismatch/,
   )
   assert.equal(writes, 1)
+})
+
+const example = {
+  amps: 15,
+  current: 10,
+  support: 500,
+  ceiling: 500,
+  rider: 100,
+  volts: 36,
+  efficiency: 80,
+}
+test('500% support, 10% current distinguishes mechanical output from battery input', () => {
+  const m = assistEstimate(example)
+  assert.equal(m.targetW, 500)
+  assert.equal(m.limitA, 1.5)
+  assert.equal(m.inputW, 54)
+  assert.equal(m.capW, 43.2)
+  assert.equal(m.motorW, 43.2)
+  assert.equal(m.effective, 43.2)
+  assert.equal(m.knee, 8.64)
+  assert.equal(m.supportAtLimit, 44)
+  assert.equal(assistEstimate({ ...example, support: 44 }).motorW, m.motorW)
+  assert.equal(assistEstimate({ ...example, support: 43 }).motorW, 43)
+})
+test('support sets the slope while current limits the plateau', () => {
+  const output = (overrides) => assistEstimate({ ...example, ...overrides })
+  assert.equal(output({ rider: 5 }).motorW, 25)
+  assert.equal(output({ rider: 5, current: 100 }).motorW, 25)
+  assert.equal(output({ rider: 5, support: 200 }).motorW, 10)
+  assert.equal(output({ current: 20 }).motorW, 86.4)
+  assert.equal(output({ volts: 40 }).motorW, 48)
+  assert.equal(output({ efficiency: 70 }).motorW, 37.8)
+  assert.equal(output({ amps: 10 }).motorW, 28.8)
+  assert.equal(output({ rider: 0 }).effective, null)
+  assert.equal(output({ current: 0 }).motorW, 0)
+  assert.equal(output({ rider: 8.64 }).limited, true)
+  assert.equal(output({ current: 100, support: 450 }).supportAtLimit, 432)
+})
+test('preview respects support ceiling, invalid edits and original active slot values', () => {
+  for (const invalid of [
+    { amps: NaN },
+    { support: 501 },
+    { current: 101 },
+    { current: -1 },
+    { ceiling: 400 },
+    { rider: -1 },
+    { efficiency: 0 },
+    { volts: 0 },
+  ])
+    assert.equal(assistEstimate({ ...example, ...invalid }), null)
+  const v = values(demo())
+  assert.deepEqual(
+    slots.map(
+      (i) =>
+        assistEstimate({ ...example, amps: v.amps, current: v['current' + i], support: v['ratio' + i] })
+          .motorW,
+    ),
+    [40, 80, 432],
+  )
 })

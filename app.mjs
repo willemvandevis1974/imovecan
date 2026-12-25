@@ -8,6 +8,7 @@ import {
   displayValue,
   values,
   estimate,
+  assistEstimate,
   readBike,
   checksumWarning,
   checksumCode,
@@ -157,11 +158,221 @@ function state() {
             ? 'Read-only'
             : 'Connected'
   $('state').classList.toggle('on', online && whenFresh('speed'))
-  document.querySelectorAll('#tune input,#tune select').forEach((el) => {
+  document.querySelectorAll('#tune .control input,#tune .control select').forEach((el) => {
     el.disabled = busy || locked
   })
   $('review').disabled = busy || !changed() || locked
 }
+let previewSlot = slots[2]
+const number = (n) => Number(n.toFixed(2))
+const watts = (n) => (n > 0 && n < 1 ? '<1' : Math.round(n)) + ' W'
+function model(v, i) {
+  return assistEstimate({
+    amps: v.amps,
+    current: i ? v['current' + i] : 10,
+    support: i ? v['ratio' + i] : 500,
+    ceiling: i ? v.ceiling : 500,
+    rider: $('rider').valueAsNumber,
+    volts: $('volts').valueAsNumber,
+    efficiency: $('efficiency').valueAsNumber,
+  })
+}
+function drawCurve(result, before, rider) {
+  const svg = $('assistCurve')
+  svg.replaceChildren()
+  if (!result || !svg.clientWidth) return
+  const w = svg.clientWidth,
+    h = svg.clientHeight
+  const maxPedal = Number($('rider').max)
+  const peak = (m) => Math.min(m.capW, m.gain * maxPedal)
+  const top = Math.max(peak(result), before ? peak(before) : 0)
+  const step = [1, 2, 5, 10, 20, 25, 50, 75, 100, 150, 200, 250].find((n) => n * 3 >= top)
+  const x = (n) => 32 + (n / maxPedal) * (w - 52)
+  const y = (n) => h - 24 - (n / (step * 3)) * (h - 36)
+  function add(tag, attrs, txt) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag)
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
+    if (txt !== undefined) el.textContent = txt
+    svg.append(el)
+  }
+  for (let i = 0; i <= 3; i++) {
+    const py = y(i * step)
+    add('line', { x1: x(0), x2: x(maxPedal), y1: py, y2: py, stroke: '#dce4df' })
+    add('text', { x: 25, y: py + 4, 'text-anchor': 'end' }, i * step)
+    add('text', { x: x(i * 100), y: h - 5, 'text-anchor': 'middle' }, i * 100 + ' W')
+  }
+  function line(a, b, c, d, stroke, dash = '', width = 2) {
+    add('line', {
+      x1: x(a),
+      y1: y(b),
+      x2: x(c),
+      y2: y(d),
+      stroke,
+      'stroke-width': width,
+      'stroke-dasharray': dash,
+    })
+  }
+  const { capW, knee, motorW, limited } = result
+  const bend = Math.min(knee, maxPedal)
+  const path = 'M' + x(0) + ' ' + y(0) + ' L' + x(bend) + ' ' + y(peak(result)) + ' H' + x(maxPedal)
+  add('path', { d: path + ' V' + y(0) + ' Z', fill: '#e5f5ee' })
+  if (before) {
+    line(0, 0, Math.min(before.knee, maxPedal), peak(before), '#7a8c86', '5 4')
+    if (before.knee < maxPedal) line(before.knee, before.capW, maxPedal, before.capW, '#7a8c86', '5 4')
+  }
+  line(0, 0, bend, peak(result), '#066a50', '', 3)
+  if (knee <= maxPedal) {
+    line(knee, capW, maxPedal, capW, '#b56315', '', 3)
+    add('circle', { cx: x(knee), cy: y(capW), r: 3.5, fill: '#b56315' })
+  }
+  line(rider, 0, rider, motorW, '#49685d', '3 3', 1.5)
+  add('circle', {
+    cx: x(rider),
+    cy: y(motorW),
+    r: 6,
+    fill: limited ? '#b56315' : '#066a50',
+    stroke: 'white',
+    'stroke-width': 2,
+  })
+}
+function preview(v = { ...base, ...edits }) {
+  const rider = $('rider').valueAsNumber,
+    volts = $('volts').valueAsNumber,
+    efficiency = $('efficiency').valueAsNumber
+  $('riderW').textContent = rider + ' W'
+  $('rider').setAttribute('aria-valuetext', rider + ' watts')
+  $('assumptionSummary').textContent =
+    'Estimate at ' + volts + ' V and ' + efficiency + '% efficiency · How it works'
+  $('volts').setAttribute('aria-valuetext', volts + ' volts')
+  $('efficiency').setAttribute('aria-valuetext', efficiency + ' percent')
+  $('motorLabel').textContent = 'Est. motor at ' + rider + ' W'
+  for (let i = 1; i <= 9; i++) {
+    const cell = $('motor' + i)
+    if (!cell) continue
+    const m = model(v, i)
+    cell.dataset.label = $('motorLabel').textContent
+    cell.textContent = m ? '≈ ' + watts(m.motorW) : '—'
+    cell.classList.toggle('capped', !!m?.limited)
+    cell.append(
+      node(
+        'small',
+        m ? (m.limited ? 'Current limit' : rider ? 'Support target' : 'No pedalling') : 'Check values',
+      ),
+    )
+  }
+  const i = previewSlot
+  for (const button of $('presets').children)
+    button.setAttribute('aria-pressed', Number(button.dataset.pas) === i)
+  const result = model(v, i),
+    original = i ? model(base, i) : null
+  const before =
+    original && result && (original.gain !== result.gain || original.capW !== result.capW)
+      ? original
+      : null
+  $('beforeKey').hidden = !before
+  drawCurve(result, before, rider)
+  $('comparison').textContent = ''
+  $('assistCurve').setAttribute(
+    'aria-label',
+    result
+      ? 'Estimated motor output versus pedal power. ' +
+          watts(result.motorW) +
+          ' at ' +
+          rider +
+          ' W of pedalling.'
+      : 'No estimate available',
+  )
+  $('constraint').classList.toggle('capped', !!result?.limited)
+  if (!result) {
+    $('scenario').textContent = 'Check settings'
+    $('constraint').textContent =
+      $('outputW').textContent =
+      $('predictionTip').textContent =
+      $('math').textContent =
+        ''
+    $('predictionText').textContent =
+      'Check controller current, max current and support. Support must fit within the support ceiling.'
+    return
+  }
+  const { limitA, inputW, capW, targetW, motorW, knee, effective, limited, supportAtLimit } = result
+  const support = i ? v['ratio' + i] : 500,
+    current = i ? v['current' + i] : 10
+  $('scenario').textContent = support + '% support · ' + current + '% current'
+  $('constraint').textContent = !limitA
+    ? 'No current'
+    : limited
+      ? 'Current limited'
+      : rider
+        ? 'Below limit'
+        : 'At rest'
+  $('outputW').textContent = '≈ ' + watts(motorW)
+  $('outputW').append(
+    node(
+      'span',
+      rider ? 'motor · ' + Math.round(effective) + '% effective support' : 'motor · no pedalling',
+    ),
+  )
+  $('predictionText').textContent =
+    'At ' +
+    rider +
+    ' W, you request ' +
+    watts(targetW) +
+    ' from the motor. The ' +
+    number(limitA) +
+    ' A limit allows about ' +
+    watts(capW) +
+    ' of motor output.'
+  const insight = !rider
+    ? 'Start pedalling to see the effect of support.'
+    : !limited
+      ? 'More current alone would make no difference at this effort.'
+      : supportAtLimit < support
+        ? 'At this effort, ' +
+          supportAtLimit +
+          '% and ' +
+          support +
+          '% support give the same estimated output.'
+        : 'Higher support would reach the same ceiling sooner.'
+  $('predictionTip').textContent = !limitA
+    ? 'At 0% current, changing support alone has no effect.'
+    : 'The curve flattens at about ' + watts(knee) + ' of pedalling. ' + insight
+  if (before) {
+    const delta = Math.round(motorW) - Math.round(before.motorW)
+    $('comparison').textContent =
+      'Before edits ≈ ' +
+      watts(before.motorW) +
+      ' · ' +
+      (delta ? (delta > 0 ? '+' : '') + delta + ' W' : 'No change at this effort')
+  }
+  $('math').textContent =
+    v.amps +
+    ' A × ' +
+    current +
+    '% = ' +
+    number(limitA) +
+    ' A. At ' +
+    volts +
+    ' V that allows ' +
+    number(inputW) +
+    ' W electrical input. At ' +
+    efficiency +
+    '% efficiency, that gives about ' +
+    watts(capW) +
+    ' of motor output. The estimate uses the lower of this ceiling and your support target.'
+}
+for (const button of $('presets').children)
+  button.onclick = () => {
+    previewSlot = Number(button.dataset.pas)
+    preview()
+  }
+for (const id of ['rider', 'volts', 'efficiency']) $(id).oninput = () => preview()
+$('resetModel').onclick = () => {
+  $('volts').value = 36
+  $('efficiency').value = 80
+  preview()
+}
+new ResizeObserver(() => preview()).observe($('assistCurve'))
+
 function update() {
   const v = { ...base, ...edits }
   const rpmSpeed = estimate(blocks, v)
@@ -180,6 +391,7 @@ function update() {
       n = (v.amps * v['current' + i]) / 100
     if (amp) amp.textContent = Number.isFinite(n) ? Number(n.toFixed(2)) + ' A' : '—'
   }
+  preview(v)
   const n = Object.keys(edits).length
   $('count').textContent = n ? n + ' pending change' + (n > 1 ? 's' : '') : 'No changes'
   state()
@@ -204,6 +416,8 @@ function control(id) {
   el.setAttribute('aria-label', description(id))
   box.classList.toggle('changed', Object.hasOwn(edits, id))
   el.oninput = () => {
+    const slot = Number(id.match(/^(?:current|ratio)([1-9])$/)?.[1])
+    if (slots.includes(slot)) previewSlot = slot
     const x = el.value === '' ? NaN : Number(el.value)
     if (x === base[id]) delete edits[id]
     else edits[id] = x
@@ -218,6 +432,9 @@ function renderLevels() {
   const labels = node('div', undefined, 'line labels')
   for (const s of ['Level', 'Max current', 'Support', 'Speed limit', 'Amps'])
     labels.append(node('span', s))
+  const motorLabel = node('span')
+  motorLabel.id = 'motorLabel'
+  labels.append(motorLabel)
   $('levels').replaceChildren(labels)
   for (const i of all ? [1, 2, 3, 4, 5, 6, 7, 8, 9] : slots) {
     const n = slots.indexOf(i) + 1
@@ -228,7 +445,9 @@ function renderLevels() {
     badge.append(node('span', n || '–', 'num n' + n), name)
     const amps = node('div', undefined, 'amp')
     amps.id = 'amp' + i
-    row.append(badge, ...['current', 'ratio', 'limit'].map((id) => control(id + i)), amps)
+    const motor = node('div', undefined, 'motor-estimate')
+    motor.id = 'motor' + i
+    row.append(badge, ...['current', 'ratio', 'limit'].map((id) => control(id + i)), amps, motor)
     $('levels').append(row)
   }
   $('nine').textContent = all ? 'Show 3 levels' : 'Show all 9 slots'
@@ -457,6 +676,7 @@ async function disconnect() {
   locked = false
   edits = {}
   blocks = demo()
+  previewSlot = slots[2]
   base = values(blocks)
   render()
   notice('Disconnected. Showing example values only.')
@@ -478,6 +698,7 @@ async function read() {
   if (live.levels !== undefined && live.levels !== 3)
     throw Error('This editor requires the three-level display.')
   blocks = next
+  previewSlot = slots[2]
   base = values(blocks)
   edits = {}
   online = true

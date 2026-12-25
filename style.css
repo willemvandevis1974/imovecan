@@ -201,7 +201,7 @@ p {
 }
 .line {
   display: grid;
-  grid-template-columns: 1.2fr repeat(3, 1fr) 0.72fr;
+  grid-template-columns: 1.05fr repeat(3, 1fr) 0.55fr 0.94fr;
   gap: 20px;
   align-items: center;
   padding: 11px 0;
@@ -700,9 +700,238 @@ dialog .actions {
 
 @media (max-width: 680px) {
   .line label:last-of-type {
-    grid-column: 1 / -1;
+    grid-column: 1;
   }
-  .line label:last-of-type .control {
-    max-width: 100%;
+}
+
+/* Current and support preview */
+.pas-guide {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 30px;
+  margin-bottom: 12px;
+}
+.pas-guide strong,
+.prediction strong,
+#comparison {
+  color: #174e42;
+}
+
+.motor-estimate {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--green);
+}
+.motor-estimate small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+}
+.capped {
+  color: #914b0a;
+}
+#assistPreview {
+  margin-top: 21px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+#assistPreview .heading,
+#presets,
+.prediction .row {
+  flex-wrap: wrap;
+}
+#presets {
+  display: flex;
+  gap: 4px;
+}
+#presets button {
+  font-size: 13px;
+  padding: 6px 11px;
+  border: 0;
+  color: var(--muted);
+  background: #f3f6f4;
+}
+#presets button:hover {
+  background: var(--mint);
+}
+#presets button[aria-pressed='true'] {
+  background: var(--green);
+  color: white;
+}
+.preview-body {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  align-items: stretch;
+  gap: 24px;
+}
+.curve {
+  min-width: 0;
+  align-self: center;
+}
+.curve-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+#beforeKey:before {
+  content: '';
+  display: inline-block;
+  vertical-align: middle;
+  width: 20px;
+  border-top: 2px dashed #7a8c86;
+  margin-right: 6px;
+}
+#assistCurve {
+  display: block;
+  width: 100%;
+  height: 158px;
+  font-size: 12px;
+  fill: #516760;
+}
+.effort {
+  margin-top: 9px;
+}
+.effort label,
+.effort output {
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 650;
+}
+.effort output {
+  min-width: 50px;
+  text-align: right;
+}
+#assistPreview input {
+  cursor: pointer;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--green);
+  height: 28px;
+}
+#rider {
+  flex: 1;
+}
+.prediction {
+  background: #f0f7f3;
+  padding: 16px 19px;
+  border-radius: 12px;
+}
+.prediction .row {
+  font-size: 13px;
+  gap: 4px;
+}
+#constraint {
+  background: #d7eddf;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+#constraint.capped {
+  background: #ffead4;
+}
+#constraint:empty,
+.prediction p:empty {
+  display: none;
+}
+#outputW {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 9px;
+  font-weight: 650;
+  font-size: 30px;
+  color: #104c3c;
+  letter-spacing: -1px;
+}
+#outputW span {
+  font-size: 14px;
+  letter-spacing: 0;
+  font-weight: 550;
+}
+.prediction p {
+  color: #455e55;
+}
+.prediction p + p {
+  margin-top: 6px;
+}
+#comparison {
+  font-weight: 650;
+}
+#assumptions {
+  margin-top: 13px;
+}
+#assumptions summary {
+  font-size: 13px;
+  letter-spacing: 0;
+  color: var(--green);
+}
+#assumptions p + p {
+  margin-top: 6px;
+}
+.model-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 12px 0;
+}
+.model-controls input {
+  display: block;
+  width: 100%;
+}
+@media (max-width: 900px) {
+  .preview-body {
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+  }
+  .prediction {
+    padding: 14px;
+  }
+}
+@media (max-width: 680px) {
+  .preview-body,
+  .pas-guide {
+    grid-template-columns: 1fr;
+  }
+  .line {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .motor-estimate {
+    align-self: end;
+    padding-bottom: 1px;
+  }
+  .motor-estimate:before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 550;
+  }
+  #presets {
+    width: 100%;
+  }
+  #presets button {
+    flex: 1;
+    padding-inline: 5px;
+  }
+  #presets button:last-child {
+    flex-basis: 100%;
+  }
+  .pas-guide {
+    gap: 6px;
+  }
+  .effort {
+    gap: 6px;
+  }
+  .effort label {
+    font-size: 13px;
+  }
+  .model-controls label {
+    width: 100%;
   }
 }

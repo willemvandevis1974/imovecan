@@ -22,6 +22,19 @@ The monitor requires a 48 MHz gs_usb adapter with USB ID 1d50:606f at 250 kbit/s
 - **Live data** graphs speed and estimated electrical input in watts, calculated from controller voltage and current. CSV export includes timestamps, speed, current, voltage, input power, cadence, raw torque sensor voltage, PAS, battery readings and temperatures. The session buffer holds up to 60,000 recent speed samples. Export before reconnecting or closing the page.
 - **Bike details** shows controller and display identification, battery and drivetrain data, per-slot ride history and raw read-only blocks. A controller capacity setting may differ from the actual battery capacity.
 
+## How support and max current work together
+
+In **Assistance preview**, choose a PAS level and move **Your pedal power**. The rising line shows how much motor power the support ratio requests. The flat section shows where current limits the estimate. Editing support or current selects that level and adds a dashed line for the original settings. The example, rider slider, voltage and efficiency only affect the preview.
+
+[Bafang’s BESST Pro manual, section 5.2](https://www.bafang-e.com/Uploaded/Labels/BESST%20Pro%20Upper%20Computer%20Software%20Operation%20Manual%20_V1.7%20%28EN%29.pdf#page=42) defines assistance as motor output relative to rider power and max power as a level’s percentage of the current limit. The preview assumes the current limit applies to battery input, steady pedalling below the speed cutoff, 36 V and 80% efficiency. Voltage and efficiency are adjustable assumptions. This is a simplified estimate. The H700’s actual output depends on cadence, speed, torque sensing, temperature, battery state and controller behaviour.
+
+- Motor power requested = pedal watts × support percentage.
+- Electrical input ceiling = controller amps × max current percentage × voltage.
+- Estimated motor output = the lower of requested power and the electrical ceiling times efficiency.
+- Effective support = estimated motor output divided by pedal watts, expressed as a percentage. At zero pedal power this ratio is undefined.
+
+With 500% support, 10% max current and a 15 A controller, the current ceiling is 1.5 A. At the default assumptions that gives 54 W electrical input and about 43 W motor output. At 5 W of pedalling the model requests 25 W. At 100 W it requests 500 W but predicts only 43 W of motor output. The extra support changes how soon the motor reaches the ceiling.
+
 ## Verification and limits
 
 The controller, display and battery were read on an actual iMove. The monitor received live data and both 256-byte ride records. Reading and writing are different capabilities. On one CR A101.C, a write changed the PAS speed limits while the maximum rotor speed still read back at its previous value. The controller returned a checksum inconsistent with those bytes, even after power-up. This observation does not establish whether other rotor speed values are writable. An accepted setting can have no effect on a particular firmware. The torque profiles, service reminder and advanced fields in particular need physical validation.
