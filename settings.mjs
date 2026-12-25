@@ -33,24 +33,61 @@ const optional = [
   '2:600f',
 ]
 export const checksum = (b) => b.slice(0, 63).reduce((a, c) => (a + c) & 255, 0)
-export async function readBike(bus, progress = () => {}) {
-  const blocks = {}
-  for (const key of [...required, ...optional]) {
-    progress(key)
+async function readParameter(bus, key) {
+  // A lost frame invalidates its whole response. Retry the read once, never a write.
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const b = await bus.read(key)
       if (!b.length || (lengths[key] && b.length !== lengths[key]))
         throw Error('Unexpected length for ' + key)
-      blocks[key] = b
+      return b
+    } catch (e) {
+      if (
+        attempt ||
+        !required.includes(key) ||
+        !/^(No reply|Out-of-order|Short block|Unexpected length)/.test(e.message)
+      )
+        throw e
+      await wait(180)
+    }
+  }
+}
+export function checksumWarning(blocks) {
+  const b = blocks[power]
+  if (!b || b.length !== 64 || b[63] === checksum(b)) return ''
+  const code = (x) => '0x' + x.toString(16).padStart(2, '0').toUpperCase()
+  return (
+    'Controller block 6011 reports checksum ' +
+    code(b[63]) +
+    ' but its data adds up to ' +
+    code(checksum(b)) +
+    '.'
+  )
+}
+export async function readBike(bus, progress = () => {}, { inspect = false } = {}) {
+  const blocks = {}
+  for (const key of [...required, ...optional]) {
+    progress(key)
+    try {
+      blocks[key] = await readParameter(bus, key)
     } catch (e) {
       if (required.includes(key)) throw e
     }
     await wait(35)
   }
-  validate(blocks)
+  if (inspect && checksumWarning(blocks)) {
+    // Surface repeatable data for diagnosis only. All write, plan and restore
+    // paths must still pass strict validation with the original bytes.
+    const again = await readParameter(bus, power)
+    if (hex(again) !== hex(blocks[power])) throw Error('Unstable controller data for 6011.')
+    validateSnapshot(blocks, true)
+  } else validate(blocks)
   return blocks
 }
 export function validate(blocks) {
+  validateSnapshot(blocks, false)
+}
+function validateSnapshot(blocks, inspect) {
   for (const k of required) if (!blocks[k]?.length) throw Error('Missing ' + k)
   if (text(blocks['2:6002']) !== 'CR A101.C' || !text(blocks['2:6001']).startsWith('CRA101C3615'))
     throw Error('Expected the iMove CR A101.C 36 V / 15 A controller')
@@ -58,6 +95,7 @@ export function validate(blocks) {
     if (blocks[k] && blocks[k].length !== n) throw Error('Wrong length for ' + k)
   for (const k of [power, torque, support]) {
     const b = blocks[k]
+    if (k === power && inspect) continue
     if (b && b[63] !== checksum(b) && !(k === support && b[63] === 0))
       throw Error('Invalid checksum for ' + k)
   }
@@ -202,8 +240,63 @@ export function restore(file, current) {
   plan(current, edits)
   return edits
 }
+export function description(id) {
+  const slot = id.match(/^(?:ratio|current|limit)([1-9])$/)?.[1]
+  const profile = id.match(/^p(\d)_/)?.[1]
+  const pas = slots.indexOf(Number(slot)) + 1
+  const prefix = slot
+    ? pas
+      ? 'PAS ' + pas
+      : 'Slot ' + slot
+    : profile
+      ? 'Profile ' + (+profile + 1)
+      : ''
+  return prefix ? prefix + ' · ' + fields[id].label : fields[id].label
+}
+export function displayValue(id, v) {
+  const { options, unit } = fields[id]
+  const suffix = !unit || ['%', '°', '∶1'].includes(unit) ? unit : ' ' + unit
+  return options?.[v] ?? v.toLocaleString('en-US') + suffix
+}
+function mismatch(key, expected, actual, changes) {
+  const observed = values({ [key]: actual })
+  const requested = values({ [key]: expected })
+  const failed = [],
+    matched = []
+  for (const [id, value] of Object.entries(observed)) {
+    const change = changes.find((c) => c.id === id)
+    const name = description(id)
+    const result = displayValue(id, value)
+    if (value !== requested[id]) {
+      const reason = change ? 'requested ' : 'expected '
+      const status = change?.from === value ? ' (unchanged)' : ''
+      failed.push(
+        name +
+          ' — ' +
+          reason +
+          displayValue(id, requested[id]) +
+          ', bike returned ' +
+          result +
+          status +
+          '.',
+      )
+    } else if (change) matched.push(name + ' ' + result)
+  }
+  const offsets = []
+  for (let i = 0; i < actual.length; i++) if (actual[i] !== expected[i]) offsets.push(i)
+  const summary = [
+    ...failed,
+    matched.length ? 'Matched the request — ' + matched.join(', ') + '.' : '',
+    'Readback mismatch in ' + key + ' at byte offsets ' + offsets.join(', ') + '.',
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const error = Error([summary, checksumWarning({ [key]: actual })].filter(Boolean).join('\n'))
+  error.readback = { key, bytes: hex(actual), summary }
+  return error
+}
 export async function apply(bus, blocks, edits, guard, before) {
-  const { changed } = plan(blocks, edits)
+  const { changed, changes } = plan(blocks, edits)
   const list = Object.keys(changed)
   if (!list.length) throw Error('No changes')
   if (!bus || typeof before !== 'function') throw Error('Backup required')
@@ -218,16 +311,34 @@ export async function apply(bus, blocks, edits, guard, before) {
     for (const k of list) {
       guard()
       await bus.write(k, changed[k], guard)
-      if (hex(await bus.read(k)) !== hex(changed[k])) throw Error('Readback mismatch at ' + k)
+      let actual = await readParameter(bus, k)
+      if (hex(actual) !== hex(changed[k])) {
+        await wait(300)
+        actual = await readParameter(bus, k)
+        if (hex(actual) !== hex(changed[k])) throw mismatch(k, changed[k], actual, changes)
+      }
       verified.push(k)
     }
   } catch (e) {
-    throw Error(
-      e.message +
-        '. Verified blocks: ' +
-        (verified.join(', ') || 'none') +
-        '. Partial changes possible. Read again.',
-    )
+    const names = (keys) =>
+      changes
+        .filter((c) => keys.includes(fields[c.id].block))
+        .map((c) => description(c.id))
+        .join(', ')
+    const skipped = list.slice(verified.length + 1)
+    const current = list[verified.length]
+    const message = [
+      e.message,
+      !e.readback ? 'Could not verify ' + names([current]) + '.' : '',
+      verified.length ? 'Already verified — ' + names(verified) + '.' : '',
+      skipped.length ? 'Not sent — ' + names(skipped) + '.' : '',
+      'Select Read bike to replace the proposed values with the current settings.',
+    ]
+      .filter(Boolean)
+      .join('\n')
+    const error = Error(message, { cause: e })
+    if (e.readback) error.readback = e.readback
+    throw error
   }
   return { ...blocks, ...changed }
 }

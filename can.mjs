@@ -6,6 +6,18 @@ export const u16 = (b, i = 0) => b[i] | (b[i + 1] << 8)
 export const u32 = (b, i = 0) => u16(b, i) + 65536 * u16(b, i + 2)
 export const text = (bytes) => new TextDecoder().decode(bytes).replaceAll('\0', '').trim()
 export const filters = [{ vendorId: 0x1d50, productId: 0x606f }]
+// The browser owns initial pairing. Only previously granted adapters can be
+// selected without opening the native picker.
+export async function selectAdapter(usb, choose = false) {
+  if (!choose && usb.getDevices) {
+    const devices = await usb.getDevices()
+    const first = devices.find((d) =>
+      filters.some((f) => f.vendorId === d.vendorId && f.productId === d.productId),
+    )
+    if (first) return first
+  }
+  return usb.requestDevice({ filters })
+}
 const words = (...list) => {
   const b = new Uint8Array(list.length * 4)
   list.forEach((v, i) => new DataView(b.buffer).setUint32(i * 4, v, true))

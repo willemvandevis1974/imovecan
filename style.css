@@ -167,6 +167,10 @@ p {
   color: var(--muted);
   font-size: 14px;
 }
+#notice.bad {
+  white-space: pre-line;
+  line-height: 1.6;
+}
 #notice {
   background: #e5eee9;
   padding: 12px 17px;

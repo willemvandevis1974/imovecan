@@ -1,12 +1,15 @@
-import { Adapter, Protocol, telemetry, filters, text, hex, u16 } from './can.mjs'
+import { Adapter, Protocol, telemetry, selectAdapter, text, hex, u16 } from './can.mjs'
 import {
   slots,
   fields,
   keys,
   profiles,
+  description,
+  displayValue,
   values,
   estimate,
   readBike,
+  checksumWarning,
   plan,
   apply,
   ride,
@@ -22,6 +25,7 @@ const node = (tag, txt, cls) => {
   if (cls) el.className = cls
   return el
 }
+let lastMismatch
 let io,
   bus,
   busy = false,
@@ -125,7 +129,7 @@ function canDiscard() {
   return !changed() || confirm('Discard the pending changes?')
 }
 function state() {
-  $('connect').textContent = io ? 'Disconnect' : 'Connect bike'
+  $('connect').textContent = io?.active && online ? 'Disconnect' : 'Connect bike'
   $('connect').disabled = busy
   $('refresh').disabled = busy || !io?.active
   $('export').disabled = !online || busy || locked
@@ -146,7 +150,9 @@ function state() {
         ? 'Read required'
         : !whenFresh('speed')
           ? 'No signal'
-          : 'Connected'
+          : locked
+            ? 'Read-only'
+            : 'Connected'
   $('state').classList.toggle('on', online && whenFresh('speed'))
   document.querySelectorAll('#tune input,#tune select').forEach((el) => {
     el.disabled = busy || locked
@@ -204,12 +210,6 @@ function control(id) {
   box.append(el, node('span', f.unit))
   label.append(node('span', f.label), box)
   return label
-}
-function description(id) {
-  const pas = id.match(/^(?:ratio|current|limit)([1-9])$/)
-  const prof = id.match(/^p(\d)_/)
-  const prefix = pas ? 'Slot ' + pas[1] + ' · ' : prof ? 'Profile ' + (+prof[1] + 1) + ' · ' : ''
-  return prefix + fields[id].label
 }
 function renderLevels() {
   const labels = node('div', undefined, 'line labels')
@@ -436,25 +436,38 @@ async function run(task) {
     state()
   }
 }
-async function disconnect(message = 'Disconnected. Showing example values only.') {
+async function releaseConnection() {
+  lastMismatch = undefined
   const prior = io
   io = null
   bus = null
   online = false
-  locked = false
   live = {}
   times = {}
+  state()
+  await prior?.close().catch(() => {})
+}
+async function disconnect() {
+  await releaseConnection()
+  locked = false
   edits = {}
   blocks = demo()
   base = values(blocks)
   render()
-  notice(message)
-  await prior?.close().catch(() => {})
+  notice('Disconnected. Showing example values only.')
+}
+async function connectionFailed(adapter, error) {
+  if (io !== adapter) return
+  // Keep the last screen for reference, but never let it authorize a write.
+  locked = true
+  await releaseConnection()
+  if (!io)
+    notice(error.message + ' Connect again to read the bike. Displayed values are unverified.', true)
 }
 async function read() {
   locked = true
   online = false
-  const next = await readBike(bus, (k) => notice('Reading ' + k + '…'))
+  const next = await readBike(bus, (k) => notice('Reading ' + k + '…'), { inspect: true })
   if (!io?.active) throw Error('Connection lost')
   if (live.levels !== undefined && live.levels !== 3)
     throw Error('This editor requires the three-level display.')
@@ -462,45 +475,69 @@ async function read() {
   base = values(blocks)
   edits = {}
   online = true
-  locked = false
+  const warning = checksumWarning(blocks)
+  locked = Boolean(warning)
   render()
+  if (
+    lastMismatch &&
+    (!blocks[lastMismatch.key] || hex(blocks[lastMismatch.key]) !== lastMismatch.bytes)
+  )
+    lastMismatch = undefined
+  if (warning || lastMismatch)
+    return notice(
+      [
+        lastMismatch?.summary,
+        warning,
+        warning ? 'Read-only. Two reads agreed, but the checksum is invalid. Writes are disabled.' : '',
+        'The fields now show the values read from the bike.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      true,
+    )
   notice('Bike settings loaded. Edits stay here until you review and write them.')
 }
-$('connect').onclick = () =>
+$('connect').title = 'Use the first paired CANable. Shift-click to choose another adapter.'
+$('connect').onclick = (event) =>
   run(async () => {
     if (!canDiscard()) return
-    if (io) return disconnect()
+    if (io?.active && online) return disconnect()
     if (!navigator.usb)
       throw Error('Open this app on localhost or HTTPS in Chrome or Edge to use WebUSB.')
-    const device = await navigator.usb.requestDevice({ filters })
+    const device = await selectAdapter(navigator.usb, event.shiftKey)
     const adapter = new Adapter(device)
     io = adapter
-    samples = []
     live = {}
     times = {}
-    seen = 0
     bus = new Protocol(adapter, received)
     const connection = bus
     try {
       await adapter.open(
         (id, b) => connection.receive(id, b),
         (e) => {
-          if (io === adapter) {
-            adapter.active = false
-            locked = true
-            notice('Connection lost. Disconnect and reconnect. ' + e.message, true)
-            state()
-          }
+          if (io !== adapter) return
+          adapter.active = false
+          connection.pending?.fail(e)
+          void connectionFailed(adapter, e)
         },
       )
+      samples = []
+      seen = 0
+      await read()
     } catch (e) {
-      await disconnect()
-      throw e
+      await connectionFailed(adapter, e)
     }
-    await read()
   })
 $('refresh').onclick = () => {
-  if (canDiscard()) run(read)
+  if (canDiscard())
+    run(async () => {
+      const adapter = io
+      try {
+        await read()
+      } catch (e) {
+        await connectionFailed(adapter, e)
+      }
+    })
 }
 $('export').onclick = () => saveBackup(backup(blocks))
 $('import').onclick = () => {
@@ -531,10 +568,6 @@ $('undo').onclick = () => {
   if (!locked)
     notice(online ? 'Changes discarded.' : 'Example values only. Connect the bike to load settings.')
 }
-function displayValue(id, v) {
-  const f = fields[id]
-  return f.options?.[v] ?? v + (f.unit ? ' ' + f.unit : '')
-}
 $('review').onclick = () => {
   try {
     const { changes } = plan(blocks, edits)
@@ -546,6 +579,9 @@ $('review').onclick = () => {
     $('warning').textContent = online
       ? 'Keep the bike stationary and powered. A backup will download before writing. Each changed block is read back. If a write fails, earlier blocks may already have changed.'
       : 'Offline preview. Connect your bike and read its settings before making real changes.'
+    if (changes.some((c) => c.id === 'rpm'))
+      $('warning').textContent +=
+        ' This controller may ignore the rotor speed change and leave an invalid checksum. That would make the editor read-only.'
     if (changes.some((c) => fields[c.id].block === keys.support || fields[c.id].block === keys.torque))
       $('warning').textContent += ' Support and torque writes have only been tested in simulation.'
     $('apply').disabled = !online || locked
@@ -560,6 +596,7 @@ $('apply').onclick = () => {
   $('dialog').close()
   run(async () => {
     guard()
+    lastMismatch = undefined
     notice('Checking the connected bike and verifying changes…')
     try {
       const updated = await apply(bus, blocks, { ...edits }, guard, (data) => {
@@ -573,6 +610,7 @@ $('apply').onclick = () => {
       notice('Saved. All changed blocks match the bike readback.')
     } catch (e) {
       locked = true
+      lastMismatch = e.readback
       throw e
     }
   })
@@ -580,7 +618,13 @@ $('apply').onclick = () => {
 setInterval(() => {
   if (!busy && io) {
     const fresh = whenFresh('speed') && io.active
-    $('state').textContent = !fresh ? 'No signal' : online ? 'Connected' : 'Read required'
+    $('state').textContent = !fresh
+      ? 'No signal'
+      : !online
+        ? 'Read required'
+        : locked
+          ? 'Read-only'
+          : 'Connected'
     $('state').classList.toggle('on', fresh && online)
     if (!fresh && online && !locked) {
       locked = true

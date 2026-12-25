@@ -8,7 +8,7 @@ Use Node.js 20 or newer. From this folder, run `npm start` and open [the local e
 
 1. With the system powered down, fit the matching five-pin CANable inline between the harness and the original display. See the [upstream wiring diagram](https://github.com/mdi-9/bafang_canable_pro/blob/4eaa737/UCAN_wiring.JPG). Use a compatible assembled adapter.
 2. Connect USB, power up the display and close any other reader using the adapter. The battery alone may broadcast while the drive is asleep.
-3. Choose **Connect bike** and select **canable gs_usb**. The app reads the bike automatically. The initial offline screen uses examples. Connecting replaces them with a fresh read.
+3. Choose **Connect bike**. On first use, select **canable gs_usb** in the browser. After that, the app uses the first connected CANable with USB permission. Shift-click **Connect bike** to choose another adapter. A failed connection releases the adapter so you can connect again. The initial offline screen uses examples. Connecting replaces them with a fresh read.
 4. Save an original backup. Keep the bike stationary and the pedals still. Select **Review changes** to check the exact field differences. **Write to bike** is the only action that writes settings.
 5. Keep the system powered until verification finishes. If a change fails, read again before retrying. Multiple blocks are written separately, so earlier changes may already be present. Restore a saved file or select **Load previous** to stage the last pre-write backup. Review it before writing.
 
@@ -24,9 +24,13 @@ The monitor requires a 48 MHz gs_usb adapter with USB ID 1d50:606f at 250 kbit/s
 
 ## Verification and limits
 
-The controller, display and battery were read on an actual iMove. The monitor received live data and both 256-byte ride records. Reading and writing are different capabilities. **Writes have been tested in simulation only.** An accepted setting can have no effect on a particular firmware. The torque profiles, service reminder and advanced fields in particular need physical validation.
+The controller, display and battery were read on an actual iMove. The monitor received live data and both 256-byte ride records. Reading and writing are different capabilities. On one CR A101.C, a write changed the PAS speed limits while the maximum rotor speed still read back at its previous value. The controller returned a checksum inconsistent with those bytes, even after power-up. This observation does not establish whether other rotor speed values are writable. An accepted setting can have no effect on a particular firmware. The torque profiles, service reminder and advanced fields in particular need physical validation.
 
-The editor checks identity, fresh stationary telemetry and unchanged blocks before writing. It patches individual fields in the original bytes, backs up locally, reads each changed block back and stops at the first mismatch. A backup contains raw data including ride history. Restore only stages recognized editable fields for matching firmware. Logs and backups stay local. Keep private captures out of public commits.
+The editor checks identity, fresh stationary telemetry and unchanged blocks before writing. It patches individual fields in the original bytes, backs up locally, reads each changed block back and rechecks a mismatch once without repeating the write. A persistent mismatch stops the write sequence. The error lists requested and returned values, matching settings and any skipped changes. Select **Read bike** to replace the proposals with the current values. The comparison stays visible in the same session if the affected block is unchanged.
+
+If two reads of block 0x6011 agree but its checksum is invalid, the editor shows the returned values in read-only mode. It blocks writes and restores and does not attempt to repair the checksum.
+
+A backup contains raw data including ride history. Restore only stages recognized editable fields for matching firmware. Logs and backups stay local. Keep private captures out of public commits.
 
 For 0x6010 the tested controller returned a zero final byte despite a nonzero byte sum. The editor preserves that zero convention and recomputes normal checksums on checksummed blocks. This differs from upstream and still needs a real write test. Controller protection thresholds, motor electrical constants, identity, odometer and unknown data stay read-only. There is no firmware flashing or motor calibration command. Input ranges are software validation limits, not hardware ratings. Only use settings compatible with the equipment and applicable local rules.
 

@@ -197,7 +197,11 @@ test('backup precedes writing, stale data and movement prevent writes, mismatch 
       () => {},
       () => {},
     ),
-    /mismatch/,
+    (error) => {
+      assert.match(error.message, /^Top speed — requested 32 km.h, bike returned 35 km.h/)
+      assert.match(error.message, /Not sent — Startup angle/)
+      return true
+    },
   )
   assert.deepEqual(log, ['backup', keys.power, keys.speed])
 })
@@ -225,4 +229,128 @@ test('support edits and backup restore always preserve all nine acceleration byt
     assert.deepEqual(changed[keys.support].slice(1, 10), b[keys.support].slice(1, 10))
   }
   assert.ok(!Object.keys(fields).some((k) => k.startsWith('accel')))
+})
+
+test('Connect chooses the first paired CANable and uses the native picker for first use or manual selection', async () => {
+  const { selectAdapter, filters } = await import('./can.mjs')
+  const first = { ...filters[0] },
+    second = { ...filters[0] },
+    other = { vendorId: 0, productId: 0x606f }
+  let paired = [other, first, second],
+    prompts = 0
+  const usb = {
+    getDevices: async () => paired,
+    requestDevice: async (opts) => {
+      assert.deepEqual(opts, { filters })
+      prompts++
+      return second
+    },
+  }
+  assert.equal(await selectAdapter(usb), first)
+  assert.equal(prompts, 0)
+  assert.equal(await selectAdapter(usb, true), second)
+  paired = [other]
+  assert.equal(await selectAdapter(usb), second)
+  assert.equal(prompts, 2)
+})
+test('partial 6011 write reports actual values, retries reads only and refuses writes to inconsistent bytes', async () => {
+  const { readBike, checksumWarning } = await import('./settings.mjs')
+  const b = demo(),
+    snapshot = structuredClone(b)
+  let writes = 0,
+    reads = 0
+  const bus = {
+    read: async (k) => {
+      if (k === keys.power) reads++
+      return snapshot[k] || new Uint8Array()
+    },
+    write: async (k, v) => {
+      writes++
+      snapshot[k] = v.slice()
+      snapshot[k].set(b[k].slice(24, 26), 24)
+    },
+  }
+  await assert.rejects(
+    apply(
+      bus,
+      b,
+      { limit3: 80, limit5: 90, rpm: 3500 },
+      () => {},
+      () => {},
+    ),
+    (e) => {
+      assert.match(e.message, /PAS 1 · Speed limit 80%/)
+      assert.match(e.message, /PAS 2 · Speed limit 90%/)
+      assert.match(
+        e.message,
+        /^Maximum rotor speed — requested 3,500 rpm, bike returned 2,956 rpm \(unchanged\)/,
+      )
+      assert.equal(e.readback.bytes, hex(snapshot[keys.power]))
+      assert.equal(e.readback.key, keys.power)
+      assert.match(e.message, /24, 25/)
+      assert.match(e.message, /checksum/)
+      return true
+    },
+  )
+  assert.equal(writes, 1)
+  assert.equal(reads, 3)
+  const observed = await readBike(bus, () => {}, { inspect: true })
+  assert.equal(reads, 5)
+  assert.ok(checksumWarning(observed))
+  assert.equal(values(observed).rpm, 2956)
+  assert.equal(values(observed).limit3, 80)
+  assert.throws(() => plan(observed, { speed: 32 }), /checksum/)
+  await assert.rejects(readBike(bus), /checksum/)
+})
+test('required read can recover from dropped frames and refuses unstable checksum data', async () => {
+  const { readBike } = await import('./settings.mjs')
+  const b = demo()
+  let calls = 0,
+    reads = 0
+  await assert.rejects(
+    readBike(
+      {
+        read: async (k) => {
+          if (calls++ === 0) throw Error('Out-of-order data for ' + k)
+          if (k === keys.power) {
+            const bad = b[k].slice()
+            bad[63] += ++reads
+            return bad
+          }
+          return b[k] || new Uint8Array()
+        },
+      },
+      () => {},
+      { inspect: true },
+    ),
+    /Unstable/,
+  )
+  assert.equal(reads, 2)
+})
+
+test('a later rejection identifies verified, uncertain and unsent settings', async () => {
+  const b = demo(),
+    snapshot = structuredClone(b)
+  const bus = {
+    read: async (k) => snapshot[k],
+    write: async (k, bytes) => {
+      if (k === keys.torque) throw new DOMException('Bike rejected ' + k)
+      snapshot[k] = bytes
+    },
+  }
+  await assert.rejects(
+    apply(
+      bus,
+      b,
+      { current3: 40, p0_0: 5, angle: 6 },
+      () => {},
+      () => {},
+    ),
+    (error) => {
+      assert.match(error.message, /Could not verify Profile 1 · Start torque/)
+      assert.match(error.message, /Already verified — PAS 1 · Max current/)
+      assert.match(error.message, /Not sent — Startup angle/)
+      return true
+    },
+  )
 })
