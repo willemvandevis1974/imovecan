@@ -22,6 +22,10 @@ The monitor requires a 48 MHz gs_usb adapter with USB ID 1d50:606f at 250 kbit/s
 - **Live data** graphs speed and estimated electrical input in watts, calculated from controller voltage and current. CSV export includes timestamps, speed, current, voltage, input power, cadence, raw torque sensor voltage, PAS, battery readings and temperatures. The session buffer holds up to 60,000 recent speed samples. Export before reconnecting or closing the page.
 - **Bike details** shows controller and display identification, battery and drivetrain data, per-slot ride history and raw read-only blocks. A controller capacity setting may differ from the actual battery capacity.
 
+## Estimated maximum assist speed
+
+Each PAS row scales the maximum rotor RPM by its speed limit percentage, converts it to km/h using the reduction ratio and wheel circumference, and caps the result at the configured top speed. For 2,956 rpm, a 13.5∶1 reduction, 2,249 mm circumference and a 35 km/h setting, 80%, 90% and 100% give 23.64, 26.59 and 29.55 km/h. This is a geometric estimate. The percentage mapping has not been verified on the road. Available power, load and firmware behaviour may reduce the actual assisted speed.
+
 ## How support and max current work together
 
 In **Assistance preview**, choose a PAS level and move **Your pedal power**. The rising line shows how much motor power the support ratio requests. The flat section shows where current limits the estimate. Editing support or current selects that level and adds a dashed line for the original settings. The example, rider slider, voltage and efficiency only affect the preview.

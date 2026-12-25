@@ -6,6 +6,7 @@ import {
   reviewChecksum,
   repairChecksum,
   estimate,
+  pasSpeedEstimate,
   assistEstimate,
   values,
   fields,
@@ -18,6 +19,31 @@ import {
   slots,
 } from './settings.mjs'
 import { hex, packet, writeFrames, telemetry, Protocol } from './can.mjs'
+
+test('PAS estimates scale rotor RPM before applying the independent road speed cap', () => {
+  const b = demo()
+  const v = { ...values(b), limit3: 80, limit5: 90, limit9: 100 }
+  const estimateSlot = (i, edits = {}) => pasSpeedEstimate(b, { ...v, ...edits }, i)
+  assert.deepEqual(
+    slots.map((i) => estimateSlot(i).kmh.toFixed(2)),
+    ['23.64', '26.59', '29.55'],
+  )
+  assert.equal(estimateSlot(3).rpm, 2364.8)
+  assert.equal(estimateSlot(3, { speed: 25 }).capped, false)
+  assert.equal(estimateSlot(5, { speed: 25 }).kmh, 25)
+  assert.equal(estimateSlot(5, { speed: 25 }).capped, true)
+  assert.equal(estimateSlot(1, { limit1: 0 }).kmh, 0)
+  assert.equal(estimateSlot(9, { rpm: 2000, circ: 2000, reduction: 10 }).kmh, 24)
+  for (const edits of [
+    { limit3: NaN },
+    { limit3: 101 },
+    { reduction: 0 },
+    { rpm: 0 },
+    { speed: NaN },
+    { circ: 0 },
+  ])
+    assert.equal(estimateSlot(3, edits), null)
+})
 
 test('three display choices resolve to the slots used by the controller', () => {
   const b = demo(),

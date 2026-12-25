@@ -201,7 +201,7 @@ p {
 }
 .line {
   display: grid;
-  grid-template-columns: 1.05fr repeat(3, 1fr) 0.55fr 0.94fr;
+  grid-template-columns: 1.05fr repeat(3, 1fr) minmax(90px, 0.95fr) minmax(60px, 0.55fr) 0.94fr;
   gap: 20px;
   align-items: center;
   padding: 11px 0;
@@ -542,6 +542,20 @@ dialog .actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+@media (min-width: 681px) and (max-width: 800px) {
+  .line {
+    gap: 7px;
+  }
+  .line .control {
+    padding-right: 5px;
+  }
+  .line input {
+    padding-inline: 5px 0;
+  }
+  .badge {
+    gap: 6px;
+  }
+}
 @media (max-width: 680px) {
   .wrap {
     width: 92%;
@@ -717,12 +731,18 @@ dialog .actions {
   color: #174e42;
 }
 
+.speed-note {
+  font-size: 13px;
+  margin-top: 15px;
+}
+.pas-speed,
 .motor-estimate {
   font-size: 15px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   color: var(--green);
 }
+.pas-speed small,
 .motor-estimate small {
   display: block;
   font-size: 12px;
@@ -902,9 +922,17 @@ dialog .actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .motor-estimate {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+  .pas-speed {
     align-self: end;
     padding-bottom: 1px;
   }
+  .pas-speed:before,
   .motor-estimate:before {
     content: attr(data-label);
     display: block;

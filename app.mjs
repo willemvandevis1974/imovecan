@@ -8,6 +8,7 @@ import {
   displayValue,
   values,
   estimate,
+  pasSpeedEstimate,
   assistEstimate,
   readBike,
   checksumWarning,
@@ -399,6 +400,16 @@ function update() {
     const amp = $('amp' + i),
       n = (v.amps * v['current' + i]) / 100
     if (amp) amp.textContent = Number.isFinite(n) ? Number(n.toFixed(2)) + ' A' : '—'
+    const cell = $('pasSpeed' + i)
+    if (!cell) continue
+    const speed = pasSpeedEstimate(blocks, v, i)
+    cell.textContent = speed ? speed.kmh.toFixed(2) + ' km/h' : '—'
+    const detail = !speed
+      ? 'Check values'
+      : speed.capped
+        ? 'Top speed cap'
+        : Math.round(speed.rpm).toLocaleString('en-US') + ' rpm'
+    cell.append(node('small', detail))
   }
   preview(v)
   const n = Object.keys(edits).length
@@ -439,7 +450,7 @@ function control(id) {
 }
 function renderLevels() {
   const labels = node('div', undefined, 'line labels')
-  for (const s of ['Level', 'Max current', 'Support', 'Speed limit', 'Amps'])
+  for (const s of ['Level', 'Max current', 'Support', 'Speed limit', 'Est. max speed', 'Amps'])
     labels.append(node('span', s))
   const motorLabel = node('span')
   motorLabel.id = 'motorLabel'
@@ -454,9 +465,13 @@ function renderLevels() {
     badge.append(node('span', n || '–', 'num n' + n), name)
     const amps = node('div', undefined, 'amp')
     amps.id = 'amp' + i
+    const speed = node('div', undefined, 'pas-speed')
+    speed.id = 'pasSpeed' + i
+    speed.dataset.label = 'Est. max speed'
+    speed.setAttribute('aria-label', (n ? 'PAS ' + n : 'Slot ' + i) + ' estimated maximum assist speed')
     const motor = node('div', undefined, 'motor-estimate')
     motor.id = 'motor' + i
-    row.append(badge, ...['current', 'ratio', 'limit'].map((id) => control(id + i)), amps, motor)
+    row.append(badge, ...['current', 'ratio', 'limit'].map((id) => control(id + i)), speed, amps, motor)
     $('levels').append(row)
   }
   $('nine').textContent = all ? 'Show 3 levels' : 'Show all 9 slots'

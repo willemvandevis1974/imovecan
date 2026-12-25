@@ -171,6 +171,21 @@ export function values(blocks) {
 export function estimate(blocks, v) {
   return (v.rpm * 0.06 * (v.circ / 1000)) / v.reduction
 }
+// Model each PAS percentage as a fraction of rotor RPM. The configured
+// road-speed limit applies independently. Actual firmware cutoffs are unverified.
+export function pasSpeedEstimate(blocks, v, slot) {
+  const limit = 'limit' + slot
+  for (const id of ['rpm', 'reduction', 'circ', 'speed', limit]) {
+    const f = fields[id],
+      n = v[id]
+    if (!f || !Number.isFinite(n) || n < f.min || n > f.max || Math.round(n * f.scale) / f.scale !== n)
+      return null
+  }
+  const fraction = v[limit] / 100
+  const rpm = v.rpm * fraction
+  const kmh = estimate(blocks, v) * fraction
+  return { rpm, kmh: Math.min(kmh, v.speed), capped: kmh > v.speed }
+}
 // BESST Pro §5.2 defines assistance as motor output / rider input.
 // The current-to-output conversion is illustrative, not an H700 efficiency map.
 export function assistEstimate({ amps, current, support, ceiling, volts, efficiency, rider }) {
