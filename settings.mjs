@@ -171,8 +171,14 @@ export function values(blocks) {
 export function estimate(blocks, v) {
   return (v.rpm * 0.06 * (v.circ / 1000)) / v.reduction
 }
-// Model each PAS percentage as a fraction of rotor RPM. The configured
-// road-speed limit applies independently. Actual firmware cutoffs are unverified.
+// H700 road measurements in [speed limit %, km/h], ordered by speed limit.
+const pasMeasurements = [
+  [65, 23.5],
+  [75, 26.5],
+  [100, 30],
+]
+const referenceDrive = { rpm: 2956, reduction: 13.5, circ: 2249 }
+
 export function pasSpeedEstimate(blocks, v, slot) {
   const limit = 'limit' + slot
   for (const id of ['rpm', 'reduction', 'circ', 'speed', limit]) {
@@ -181,10 +187,19 @@ export function pasSpeedEstimate(blocks, v, slot) {
     if (!f || !Number.isFinite(n) || n < f.min || n > f.max || Math.round(n * f.scale) / f.scale !== n)
       return null
   }
-  const fraction = v[limit] / 100
-  const rpm = v.rpm * fraction
-  const kmh = estimate(blocks, v) * fraction
-  return { rpm, kmh: Math.min(kmh, v.speed), capped: kmh > v.speed }
+  const percent = v[limit]
+  const i = pasMeasurements.findIndex(([p]) => p >= percent)
+  // Below the first measurement, assume zero assist speed at 0%.
+  const [lo, a] = pasMeasurements[i - 1] ?? [0, 0]
+  const [hi, b] = pasMeasurements[i]
+  const roadSpeed = a + ((percent - lo) * (b - a)) / (hi - lo)
+  const scale = estimate(blocks, v) / estimate(blocks, referenceDrive)
+  const kmh = roadSpeed * scale
+  let source = percent === hi ? 'Measured' : 'Interpolated'
+  if (scale !== 1) source = 'Scaled estimate'
+  if (percent < pasMeasurements[0][0]) source = 'Below range'
+  if (kmh > v.speed) source = 'Top speed cap'
+  return { kmh: Math.min(kmh, v.speed), source }
 }
 // BESST Pro §5.2 defines assistance as motor output / rider input.
 // The current-to-output conversion is illustrative, not an H700 efficiency map.

@@ -24,7 +24,9 @@ The monitor requires a 48 MHz gs_usb adapter with USB ID 1d50:606f at 250 kbit/s
 
 ## Estimated maximum assist speed
 
-Each PAS row scales the maximum rotor RPM by its speed limit percentage, converts it to km/h using the reduction ratio and wheel circumference, and caps the result at the configured top speed. For 2,956 rpm, a 13.5∶1 reduction, 2,249 mm circumference and a 35 km/h setting, 80%, 90% and 100% give 23.64, 26.59 and 29.55 km/h. This is a geometric estimate. The percentage mapping has not been verified on the road. Available power, load and firmware behaviour may reduce the actual assisted speed.
+Each PAS row uses linear interpolation between three H700 measurements (65% → 23.5 km/h, 75% → 26.5 km/h, 100% → 30.0 km/h). For example, 70% gives 25.0 km/h and 80% gives 27.2 km/h. Below 65%, the app assumes a straight line to 0 km/h at 0%.
+
+The reference configuration assumes 2,956 rotor rpm, a 13.5∶1 reduction and a 2,249 mm wheel circumference. Changes to these settings scale the curve in proportion to the calculated rotor-based road speed. The app caps the result at the configured top speed and rounds only the displayed estimate to one decimal place. Available power, load and firmware behaviour can affect the actual speed.
 
 ## How support and max current work together
 

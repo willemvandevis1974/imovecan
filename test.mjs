@@ -20,20 +20,29 @@ import {
 } from './settings.mjs'
 import { hex, packet, writeFrames, telemetry, Protocol } from './can.mjs'
 
-test('PAS estimates scale rotor RPM before applying the independent road speed cap', () => {
+test('PAS estimates match the measured H700 speeds and interpolate between adjacent points', () => {
   const b = demo()
-  const v = { ...values(b), limit3: 80, limit5: 90, limit9: 100 }
-  const estimateSlot = (i, edits = {}) => pasSpeedEstimate(b, { ...v, ...edits }, i)
+  const v = { ...values(b), limit3: 65, limit5: 75, limit9: 100 }
   assert.deepEqual(
-    slots.map((i) => estimateSlot(i).kmh.toFixed(2)),
-    ['23.64', '26.59', '29.55'],
+    slots.map((i) => pasSpeedEstimate(b, v, i)),
+    [23.5, 26.5, 30].map((kmh) => ({ kmh, source: 'Measured' })),
   )
-  assert.equal(estimateSlot(3).rpm, 2364.8)
-  assert.equal(estimateSlot(3, { speed: 25 }).capped, false)
-  assert.equal(estimateSlot(5, { speed: 25 }).kmh, 25)
-  assert.equal(estimateSlot(5, { speed: 25 }).capped, true)
+  for (const [percent, kmh] of [[70, 25], [76, 26.64], [80, 27.2], [90, 28.6]]) {
+    assert.deepEqual(pasSpeedEstimate(b, { ...v, limit3: percent }, 3), { kmh, source: 'Interpolated' })
+  }
+})
+
+test('PAS estimates distinguish low settings, drivetrain changes, top speed caps and invalid inputs', () => {
+  const b = demo()
+  const v = { ...values(b), limit3: 65, limit5: 75, limit9: 100 }
+  const estimateSlot = (i, edits = {}) => pasSpeedEstimate(b, { ...v, ...edits }, i)
+  assert.equal(estimateSlot(3, { speed: 25 }).kmh, 23.5)
+  assert.deepEqual(estimateSlot(5, { speed: 25 }), { kmh: 25, source: 'Top speed cap' })
   assert.equal(estimateSlot(1, { limit1: 0 }).kmh, 0)
-  assert.equal(estimateSlot(9, { rpm: 2000, circ: 2000, reduction: 10 }).kmh, 24)
+  assert.deepEqual(estimateSlot(3, { limit3: 39 }), { kmh: 14.1, source: 'Below range' })
+  assert.deepEqual(estimateSlot(9, { rpm: 1478 }), { kmh: 15, source: 'Scaled estimate' })
+  assert.equal(estimateSlot(9, { reduction: 27 }).kmh, 15)
+  assert.equal(estimateSlot(9, { circ: 2000 }).kmh.toFixed(1), '26.7')
   for (const edits of [
     { limit3: NaN },
     { limit3: 101 },

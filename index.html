@@ -63,8 +63,8 @@
             <p><strong>Max current</strong> sets the power ceiling. At 10% of a 15 A controller, the level gets up to 1.5 A, however hard you pedal.</p>
           </div>
           <div id="levels"></div>
-          <p class="speed-note">Estimated max assist speed assumes each level’s speed limit scales rotor RPM.
-            The lower of that speed and the bike’s top speed setting applies. Actual assistance may taper off earlier.</p>
+          <p class="speed-note">Estimates use three H700 measurements (65% → 23.5, 75% → 26.5, 100% → 30.0 km/h).
+            Below 65%, the estimate drops in a straight line to zero at 0%. The top speed setting caps each estimate.</p>
           <section id="assistPreview" aria-labelledby="previewTitle">
             <div class="row heading">
               <h2 id="previewTitle">Assistance preview</h2>
@@ -125,8 +125,8 @@
             <div class="row scale"><span>0</span><span id="top"></span></div>
             <p id="calc"></p>
             <p>
-              Calculated from motor RPM, reduction and wheel travel. Actual assistance can vary under
-              load.
+              This calculation uses only motor RPM, reduction and wheel travel. The PAS estimates above
+              use road measurements and scale with changes to these settings.
             </p>
           </div>
         </div>

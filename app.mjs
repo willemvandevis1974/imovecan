@@ -387,7 +387,7 @@ function update() {
   const v = { ...base, ...edits }
   const rpmSpeed = estimate(blocks, v)
   const valid = Number.isFinite(rpmSpeed) && Number.isFinite(v.speed) && rpmSpeed > 0 && v.speed > 0
-  $('estimate').textContent = valid ? rpmSpeed.toFixed(2) : '—'
+  $('estimate').textContent = valid ? rpmSpeed.toFixed(1) : '—'
   $('gear').textContent = (Number.isFinite(v.reduction) ? v.reduction : 0).toFixed(2) + '∶1 reduction'
   const scale = valid ? Math.max(40, Math.ceil(Math.max(v.speed, rpmSpeed) / 5) * 5) : 40
   $('fill').style.width = (valid ? (100 * rpmSpeed) / scale : 0) + '%'
@@ -403,13 +403,8 @@ function update() {
     const cell = $('pasSpeed' + i)
     if (!cell) continue
     const speed = pasSpeedEstimate(blocks, v, i)
-    cell.textContent = speed ? speed.kmh.toFixed(2) + ' km/h' : '—'
-    const detail = !speed
-      ? 'Check values'
-      : speed.capped
-        ? 'Top speed cap'
-        : Math.round(speed.rpm).toLocaleString('en-US') + ' rpm'
-    cell.append(node('small', detail))
+    cell.textContent = speed ? speed.kmh.toFixed(1) + ' km/h' : '—'
+    cell.append(node('small', speed?.source ?? 'Check values'))
   }
   preview(v)
   const n = Object.keys(edits).length
