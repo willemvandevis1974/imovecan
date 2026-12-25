@@ -146,6 +146,19 @@ nav .selected,
   margin: 30px 0 17px;
   align-items: flex-end;
 }
+#offline {
+  margin-top: 12px;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 550;
+}
+#offline:not([hidden]) + .intro {
+  margin-top: 12px;
+}
+#install {
+  color: var(--green);
+  padding: 6px 12px;
+}
 .eyebrow {
   letter-spacing: 1.55px;
   font-weight: 650;

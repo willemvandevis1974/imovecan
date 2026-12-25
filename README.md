@@ -2,9 +2,21 @@
 
 A local settings editor and live monitor for the iMove with the Bafang H700, CR A101.C 36 V / 15 A controller and three-level display. Derived from [Bafang CANable Pro](https://github.com/mdi-9/bafang_canable_pro/tree/4eaa737). This is an independent project.
 
-## Run the editor
+## Install on Android
+
+1. Open [iMove CAN](https://willemvandevis1974.github.io/imovecan/) in Chrome while online. Wait for **Ready offline**.
+2. Tap **Install app** if it appears, or open [Chrome’s menu](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=en) and choose **Add to Home screen → Install**. Close the tab and open the new icon. You can try the example settings without connecting anything.
+3. Use a phone with USB host support and a data cable or USB OTG adapter. Follow the connection steps below, granting Chrome access to the CANable when Android asks. Keep the screen awake and the app in the foreground. Start with **Read bike** and **Save backup**. USB communication on Android still needs verification with the actual adapter.
+
+**Ready offline** means the web app is stored on this device. **Offline preview** means the bike is disconnected. The app always starts with example data. It communicates with the bike directly over USB and does not upload settings or backups. Keep downloaded backups separately. Clearing site data can remove the offline copy and browser storage.
+
+When an update is ready, finish the session and close all iMove CAN windows and tabs before reopening. The app never reloads automatically during a session.
+
+## Run locally on a computer
 
 Use Node.js 20 or newer. From this folder, run `npm start` and open [the local editor](http://127.0.0.1:8791/) in Chrome or Edge with WebUSB. No package installation is needed for the browser editor. The server binds to the local computer and serves only the application files.
+
+## Connect to the bike
 
 1. With the system powered down, fit the matching five-pin CANable inline between the harness and the original display. See the [upstream wiring diagram](https://github.com/mdi-9/bafang_canable_pro/blob/4eaa737/UCAN_wiring.JPG). Use a compatible assembled adapter.
 2. Connect USB, power up the display and close any other reader using the adapter. The battery alone may broadcast while the drive is asleep.
@@ -65,6 +77,7 @@ For 0x6010 the tested controller returned a zero final byte despite a nonzero by
 
 - `npm test` runs offline tests with Node.js. No hardware is needed.
 - `npm ci --ignore-scripts` installs the optional USB dependency for the Node readers on platforms with prebuilt binaries.
+- After editing browser assets, run `npm run offline` to refresh `offline-files.js`, then `npm test`. Commit the generated file with the changes. Pages serves the root of `main`. To test the install flow locally, run `PORT=18871 npm start` and open `http://127.0.0.1:18871/?pwa` on a separate port from normal development.
 - `npm run read -- original.imove.json` reads configuration and saves a new backup without overwriting an existing file.
 - `npm run imove -- 30` passively logs 30 seconds in hardware listen-only mode to `logs/`. The optional `--probe` argument before the duration switches to normal bus acknowledgement and requests one controller telemetry message.
 

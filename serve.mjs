@@ -1,22 +1,25 @@
 import http from 'node:http'
 import fs from 'node:fs'
-const assets = ['index.html', 'app.mjs', 'can.mjs', 'settings.mjs', 'style.css', 'icon.svg', 'demo.mjs']
+import { files } from './offline.mjs'
+const assets = [...files, 'sw.js', 'offline-files.js']
+const types = {
+  html: 'text/html',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  css: 'text/css',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  webmanifest: 'application/manifest+json',
+}
 const server = http.createServer((req, res) => {
   const path = req.url.split('?')[0].slice(1) || 'index.html'
   if (!assets.includes(path) || req.method !== 'GET') return res.writeHead(404).end()
   res.writeHead(200, {
-    'Content-Type':
-      (path.endsWith('.svg')
-        ? 'image/svg+xml'
-        : path.endsWith('.mjs')
-          ? 'text/javascript'
-          : path.endsWith('.css')
-            ? 'text/css'
-            : 'text/html') + '; charset=utf-8',
+    'Content-Type': types[path.split('.').pop()] + (path.endsWith('.png') ? '' : '; charset=utf-8'),
     'Cache-Control': 'no-store',
     'X-Frame-Options': 'DENY',
     'Content-Security-Policy':
-      "default-src 'self'; connect-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
   })
   res.end(fs.readFileSync(new URL(path, import.meta.url)))
 })

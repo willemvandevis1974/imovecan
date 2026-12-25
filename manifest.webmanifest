@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "iMove CAN · H700",
+  "short_name": "iMove CAN",
+  "description": "Read, adjust and monitor an iMove H700 over USB with a CANable adapter.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#066a50",
+  "background_color": "#f3f6f4",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

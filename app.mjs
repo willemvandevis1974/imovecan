@@ -969,3 +969,8 @@ setInterval(() => {
   refreshLive()
 }, 500)
 render()
+
+// Keep normal localhost development uncached. Use ?pwa for an offline test.
+if (typeof location !== 'undefined' && (location.protocol === 'https:' || new URLSearchParams(location.search).has('pwa'))) {
+  import('./install.mjs')
+}

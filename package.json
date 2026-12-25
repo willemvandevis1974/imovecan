@@ -5,7 +5,8 @@
   "license": "GPL-3.0-or-later",
   "scripts": {
     "start": "node serve.mjs",
-    "test": "node --test imove.test.js test.mjs",
+    "offline": "node offline.mjs",
+    "test": "node --test imove.test.js test.mjs offline.test.mjs",
     "imove": "node imove.js",
     "read": "node read.mjs"
   },

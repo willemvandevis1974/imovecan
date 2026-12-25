@@ -3,6 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#066a50" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icon.svg" />
     <title>iMove CAN · H700</title>
     <link rel="stylesheet" href="style.css" />
@@ -27,6 +30,10 @@
       </div>
     </header>
     <main class="wrap">
+      <div class="row" id="offline" hidden>
+        <span id="availability" role="status">Saving app for offline use…</span>
+        <button id="install" hidden>Install app</button>
+      </div>
       <div class="intro">
         <div>
           <p class="eyebrow" id="model">BAFANG H700</p>
