@@ -129,8 +129,29 @@ function changed() {
 function canDiscard() {
   return !changed() || confirm('Discard the pending changes?')
 }
+function hasBikeSignal() {
+  return Boolean(io?.active && whenFresh('speed'))
+}
+function connectionState() {
+  const fresh = hasBikeSignal()
+  const connected = online && fresh
+  const caption = connected ? 'Disconnect' : io?.active ? 'Reconnect' : 'Connect bike'
+  if ($('connect').textContent !== caption) $('connect').textContent = caption
+  $('state').textContent = busy
+    ? 'Working…'
+    : !io
+      ? 'Offline preview'
+      : !fresh
+        ? 'No signal'
+        : !online
+          ? 'Read required'
+          : locked
+            ? 'Read-only'
+            : 'Connected'
+  $('state').classList.toggle('on', connected)
+}
 function state() {
-  $('connect').textContent = io?.active && online ? 'Disconnect' : 'Connect bike'
+  connectionState()
   $('recovery').hidden = !(online && locked && checksumWarning(blocks))
   $('reviewRepair').disabled = busy || !reference
   $('chooseReference').disabled = busy
@@ -146,18 +167,6 @@ function state() {
   }
   $('undo').disabled = !changed() || busy
   $('nine').disabled = busy
-  $('state').textContent = busy
-    ? 'Working…'
-    : !io
-      ? 'Offline preview'
-      : !online
-        ? 'Read required'
-        : !whenFresh('speed')
-          ? 'No signal'
-          : locked
-            ? 'Read-only'
-            : 'Connected'
-  $('state').classList.toggle('on', online && whenFresh('speed'))
   document.querySelectorAll('#tune .control input,#tune .control select').forEach((el) => {
     el.disabled = busy || locked
   })
@@ -661,6 +670,7 @@ async function run(task) {
 async function releaseConnection() {
   lastMismatch = undefined
   reference = undefined
+  $('dialog').close()
   $('repairDialog').close()
   const prior = io
   io = null
@@ -811,11 +821,23 @@ $('repair').onclick = () => {
     }
   })
 }
+async function reread() {
+  const adapter = io
+  try {
+    await read()
+  } catch (e) {
+    await connectionFailed(adapter, e)
+  }
+}
 $('connect').title = 'Use the first paired CANable. Shift-click to choose another adapter.'
 $('connect').onclick = (event) =>
   run(async () => {
     if (!canDiscard()) return
-    if (io?.active && online) return disconnect()
+    if (io?.active) {
+      if (online && hasBikeSignal()) return disconnect()
+      if (!event.shiftKey) return reread()
+      await releaseConnection()
+    }
     if (!navigator.usb)
       throw Error('Open this app on localhost or HTTPS in Chrome or Edge to use WebUSB.')
     const device = await selectAdapter(navigator.usb, event.shiftKey)
@@ -843,15 +865,7 @@ $('connect').onclick = (event) =>
     }
   })
 $('refresh').onclick = () => {
-  if (canDiscard())
-    run(async () => {
-      const adapter = io
-      try {
-        await read()
-      } catch (e) {
-        await connectionFailed(adapter, e)
-      }
-    })
+  if (canDiscard()) run(reread)
 }
 $('export').onclick = () => saveBackup(backup(blocks))
 $('import').onclick = () => {
@@ -931,20 +945,16 @@ $('apply').onclick = () => {
 }
 setInterval(() => {
   if (!busy && io) {
-    const fresh = whenFresh('speed') && io.active
-    $('state').textContent = !fresh
-      ? 'No signal'
-      : !online
-        ? 'Read required'
-        : locked
-          ? 'Read-only'
-          : 'Connected'
-    $('state').classList.toggle('on', fresh && online)
-    if (!fresh && online && !locked) {
+    if (online && !hasBikeSignal()) {
+      // USB can stay open while the bike sleeps. Returning telemetry alone
+      // cannot confirm that the displayed settings still match the bike.
+      online = false
       locked = true
+      $('dialog').close()
+      $('repairDialog').close()
       state()
-      notice('Controller signal lost. Switch on the display and read the bike again.', true)
-    }
+      notice('Controller signal lost. Switch on the display and select Reconnect to read the bike.', true)
+    } else connectionState()
   }
   refreshLive()
 }, 500)

@@ -12,7 +12,7 @@ Use Node.js 20 or newer. From this folder, run `npm start` and open [the local e
 4. Save an original backup. Keep the bike stationary and the pedals still. Select **Review changes** to check the exact field differences. Use **Write to bike** to apply reviewed edits. Checksum recovery has a separate confirmation.
 5. Keep the system powered until verification finishes. If a change fails, read again before retrying. Multiple blocks are written separately, so earlier changes may already be present. Restore a saved file or select **Load previous** to stage the last pre-write backup. Review it before writing.
 
-The monitor requires a 48 MHz gs_usb adapter with USB ID 1d50:606f at 250 kbit/s. If the bike sleeps, turn on the display and select **Read bike**. If USB stalls, disconnect and reconnect the adapter.
+The monitor requires a 48 MHz gs_usb adapter with USB ID 1d50:606f at 250 kbit/s. If the bike sleeps, turn on the display and select **Reconnect**. This reads the settings again using the open USB connection. If the adapter disconnected, plug it back in and select **Connect bike**.
 
 ## What the editor covers
 
